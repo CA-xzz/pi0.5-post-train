@@ -1,0 +1,24 @@
+{
+  "repository": "https://github.com/kehuanjack/Gamepad_PiPER",
+  "commit": "aa00c80e100d687a5f4a386b79b83ece06b3a30f",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2025 科幻木影",
+  "sources": {
+    "src/gamepad_base.py": {
+      "sha256": "790d60b852d2c57f87c641d05079547b8569b3e2ed57b6dfcad1f5c83071a2b6",
+      "methods": [
+        "_update_pose_mode",
+        "_update_gripper"
+      ]
+    }
+  },
+  "official_tutorial": "https://blog.csdn.net/2508_90533928/article/details/153253949",
+  "official_index": "https://github.com/agilexrobotics/Agilex-College/tree/c2688be41e1bc99a9addd555f237a16bc839d936/piper/gamepad",
+  "adaptations": [
+    "pure input and tool-frame pose functions",
+    "radians and per-second velocities integrated by control dt",
+    "existing collector handles IK, CAN, enable, return and recording",
+    "no gripper endpoint jumps",
+    "SDL semantic names instead of platform-specific axis indices"
+  ]
+}

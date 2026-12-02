@@ -1,0 +1,70 @@
+fps: 10
+control_hz: 50
+dataset_root: datasets/piper_joint_absolute
+repo_id: local/piper_joint_absolute
+robot:
+  can_name: can0
+  feedback_timeout_s: 0.15
+  connect_timeout_s: 3.0
+  dh_is_offset: 1
+  pose_source: sdk_end_pose
+  gripper_open_m: 0.10
+  gripper_closed_m: 0.0
+  gripper_effort_nm: 1.0
+  speed_percent: 15
+teleop:
+  mode: eef
+  translation_speed_m_s: 0.04
+  rotation_speed_rad_s: 0.20
+  ik:
+    backend: trac_ik
+    tcp_frame: piper_grasp_tcp
+    timeout_s: 0.004
+    budget_s: 0.025
+    position_tolerance_m: 0.00002
+    rotation_tolerance_rad: 0.0001
+  joint_speed_rad_s: 0.25
+  gripper_speed_s: 0.5
+  max_target_lead_rad: 0.05
+  watchdog_s: 0.25
+  joint_limits_rad:
+    - [-2.6179, 2.6179]
+    - [0.0, 3.14]
+    - [-2.967, 0.0]
+    - [-1.745, 1.745]
+    - [-1.22, 1.22]
+    - [-2.09439, 2.09439]
+  workspace_m:
+    - [-0.60, 0.60]
+    - [-0.60, 0.60]
+    - [0.0, 0.70]
+cameras:
+  image:
+    backend: opencv
+    device: /dev/video0
+    width: 640
+    height: 480
+    fps: 30
+    fourcc: YUYV
+    # Skip startup frames until D435i RGB auto-exposure has settled (~2 seconds).
+    warmup_frames: 60
+  image2:
+    backend: opencv
+    device: /dev/video2
+    width: 640
+    height: 480
+    fps: 30
+    fourcc: YUYV
+    warmup_frames: 60
+camera_output_size: [256, 256]
+sync:
+  max_age_s: 0.15
+  max_skew_s: 0.06
+  max_pair_skew_s: 0.06
+  buffer_frames: 90
+  repeat_content_limit: 90
+  max_sample_gap_s: 0.20
+  max_command_delay_s: 0.10
+action:
+  representation: joint_absolute
+  use_relative_actions: false

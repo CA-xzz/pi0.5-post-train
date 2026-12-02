@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "piper-pi05"
+version = "0.1.0"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "licenses/*.txt", "piper_pi05/_vendor/gamepad_piper/LICENSE"]
+authors = [{name = "CA-xzz"}]
+description = "Piper Xbox collection, pi0.5 fine-tuning, RTC deployment and CUDA inference acceleration"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.24,<3", "scipy>=1.10", "PyYAML>=6"
+]
+
+[project.optional-dependencies]
+collection = ["lerobot==0.4.4", "piper-sdk==0.6.1", "opencv-python-headless>=4.9",
+              "pygame==2.6.1", "av>=14"]
+test = ["pytest>=8"]
+realsense = ["pyrealsense2>=2.55"]
+
+[project.urls]
+Homepage = "https://ca-xzz.github.io/embodied-ai-research/pi0.5-post-train/"
+Repository = "https://github.com/CA-xzz/pi0.5-post-train"
+
+[project.scripts]
+piper-pi05 = "piper_pi05.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["piper_pi05*", "pi05_train*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+
+[tool.setuptools.package-data]
+piper_pi05 = ["native/*.cpp", "native/*.urdf", "native/*.json", "native/CMakeLists.txt", "native/*.so", "_vendor/gamepad_piper/LICENSE", "_vendor/gamepad_piper/UPSTREAM.json"]

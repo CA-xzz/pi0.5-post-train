@@ -1,0 +1,22 @@
+{
+  "solver": "installed TRAC-IK 2.2.0; Distance; six joints; no ROS node",
+  "trac_ik_source_commit": "57057ce79ec1dd07aa5c1b46e134c701943dee6d",
+  "source_urdf": "piper_ros/src/piper_description/urdf/piper_description.urdf",
+  "source_urdf_sha256": "91153f21f572ef2b119835213965fa529042d3929fd50d88e72e9b4960369119",
+  "model_sha256": "f8f105118806513a8d25c54dd897a210cefcf9242c005e618f3cbdbd3fafb2d0",
+  "base_link": "base_link",
+  "flange": "link6",
+  "tcp": "piper_grasp_tcp",
+  "tcp_translation_m": [
+    0,
+    0,
+    0.09755
+  ],
+  "tcp_rpy_rad": [
+    0,
+    3.141592653589793,
+    0
+  ],
+  "derivation": "Retains chain joint origins, axes, names and limits; omits geometry and inertia.",
+  "source_repository": "https://github.com/agilexrobotics/piper_ros"
+}

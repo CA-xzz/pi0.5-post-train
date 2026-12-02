@@ -1,0 +1,11 @@
+# 松灵官方教程所链接的 kehuanjack/Gamepad_PiPER 运动布局。
+# 左摇杆 X/Y；右摇杆 Z/Rz；十字键 Rx/Ry；LT 闭合，RT 张开。
+# 移动和旋转固定相对于底座；左摇杆前推为 +X。A/X/B/Y 保留采集程序含义。
+layout: agilex
+frame: base
+deadzone: 0.15
+trigger_deadzone: 0.08
+exponent: 1.7
+rise_rate_s: 4.0
+precision_scale: 0.3
+axis_signs: [-1, 1, 1, 1, 1, -1]

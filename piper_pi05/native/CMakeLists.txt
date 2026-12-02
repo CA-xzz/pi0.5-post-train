@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.16)
+project(piper_keyboard_ik)
+find_package(ament_cmake REQUIRED)
+find_package(trac_ik_lib REQUIRED)
+find_package(kdl_parser REQUIRED)
+find_package(rclcpp REQUIRED)
+add_library(piper_trac SHARED trac_bridge.cpp)
+target_compile_features(piper_trac PRIVATE cxx_std_14)
+ament_target_dependencies(piper_trac trac_ik_lib kdl_parser rclcpp)
+# Inherit the existing ROS library paths for transitive dependencies; no ROS setup at runtime.
+target_link_options(piper_trac PRIVATE -Wl,--disable-new-dtags)
+set_target_properties(piper_trac PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")

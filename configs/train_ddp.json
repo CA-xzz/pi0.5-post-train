@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "seed": 1000,
+  "dataset": {
+    "root": "datasets/piper_joint_absolute",
+    "repo_id": "local/piper_joint_absolute",
+    "fps": 10,
+    "split": "holdout",
+    "image_keys": [
+      "observation.images.image",
+      "observation.images.image2"
+    ],
+    "action_representation": "joint_absolute",
+    "outlier_filter": {
+      "method": "physical_bounds",
+      "bounds": [
+        [
+          -2.6179,
+          2.6179
+        ],
+        [
+          0,
+          3.14
+        ],
+        [
+          -2.967,
+          0
+        ],
+        [
+          -1.745,
+          1.745
+        ],
+        [
+          -1.22,
+          1.22
+        ],
+        [
+          -2.09439,
+          2.09439
+        ],
+        [
+          0,
+          1
+        ]
+      ]
+    },
+    "validation_fraction": 0.2
+  },
+  "model": {
+    "base_dir": "assets/pi05_base",
+    "repo_id": "lerobot/pi05_base",
+    "revision": "22c30e5b34f9e7ab738b1b34fc2fc5ecfe2d28f0",
+    "weights_sha256": "0eb11ca9587678c1d2ef8cf32807c29f8ce53a2bfdfc1aa4a4c96f16fca59b0f",
+    "tokenizer_file": "assets/pi05_base/paligemma_tokenizer.model",
+    "chunk_size": 50,
+    "n_action_steps": 5,
+    "max_state_dim": 32,
+    "max_action_dim": 32,
+    "tokenizer_max_length": 200,
+    "num_inference_steps": 10,
+    "gradient_checkpointing": true
+  },
+  "lora": {
+    "rank": 16,
+    "alpha": 16,
+    "dropout": 0.0,
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj",
+      "gate_proj",
+      "up_proj",
+      "down_proj"
+    ]
+  },
+  "train": {
+    "output_dir": "outputs/pi05_piper_ddp",
+    "steps": 5000,
+    "batch_size": 2,
+    "gradient_accumulation_steps": 2,
+    "num_workers": 2,
+    "vlm_lora_lr": 1e-05,
+    "expert_lr": 2.5e-05,
+    "betas": [
+      0.9,
+      0.95
+    ],
+    "weight_decay": 0.01,
+    "eps": 1e-08,
+    "grad_clip_norm": 1.0,
+    "warmup_steps": 500,
+    "min_lr_ratio": 0.1,
+    "save_every": 500,
+    "validate_every": 250,
+    "log_every": 10,
+    "validation_frames_per_episode": 32,
+    "validation_noise_repeats": 2,
+    "world_size": 4
+  }
+}

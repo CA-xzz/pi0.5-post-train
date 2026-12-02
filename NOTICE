@@ -1,0 +1,23 @@
+pi0.5-post-train
+Copyright 2026 CA-xzz
+
+This project includes adaptations of the following works:
+
+Gamepad_PiPER
+Copyright (c) 2025 科幻木影
+MIT License; see piper_pi05/_vendor/gamepad_piper/LICENSE.
+
+piper_ros kinematic description
+Copyright (c) 2024 RosenYin
+MIT License; see licenses/piper_ros-MIT.txt.
+
+Transformers Gemma and SigLIP attention implementations
+Copyright 2024 Google Inc. HuggingFace Inc. team. All rights reserved.
+Copyright 2024 Google AI and The HuggingFace Team. All rights reserved.
+Apache License, Version 2.0; see LICENSE.
+Adapted in piper_pi05/graph_simplify.py for packed projections, RMS folding,
+LoRA-preserving inference and cached conditions.
+
+LeRobot pi0.5 and RTC are external dependencies, including pi0.5 code by
+Physical Intelligence and The HuggingFace Inc. team under Apache-2.0.
+Dependency distributions retain their own copyright and license notices.

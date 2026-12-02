@@ -1,0 +1,15 @@
+# CUDA 12.6 wheels support the A6000; keep separate from the server's other projects.
+torch==2.7.1+cu126
+torchvision==0.22.1+cu126
+torchcodec==0.5.0
+lerobot==0.4.4
+# Required Pi05 AdaRMS/SigLIP modifications; ordinary PyPI transformers is insufficient.
+transformers @ https://github.com/huggingface/transformers/archive/dcddb970176382c0fcf4521b0c0e6fc15894dfe0.tar.gz
+peft==0.17.1
+numpy==2.2.6
+datasets==4.8.5
+pyarrow==25.0.1
+av==15.1.0
+sentencepiece==0.2.1
+safetensors==0.8.0
+huggingface-hub==0.35.3
