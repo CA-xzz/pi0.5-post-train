@@ -13,9 +13,9 @@ from .rtc_control import DEFAULT_BLEND_STEPS, validate_rtc_settings
 ROOT = Path(__file__).resolve().parents[1]
 
 
-class OrangePolicy:
+class PiperPolicy:
     def __init__(self, checkpoint, *, base_dir=None, rtc=False,
-                 backend="eager", rtc_blend_steps=DEFAULT_BLEND_STEPS):
+                 backend="eager", rtc_blend_steps=DEFAULT_BLEND_STEPS, expected_fps=None):
         validate_rtc_settings(blend_steps=rtc_blend_steps)
         self.rtc_blend_steps = rtc_blend_steps
         if backend not in ("eager", "cuda-graph", "cuda-graph-simplified"):
@@ -23,6 +23,10 @@ class OrangePolicy:
         self.checkpoint = Path(checkpoint).expanduser().resolve()
         if not (self.checkpoint / "COMPLETE").is_file():
             raise ValueError(f"Missing COMPLETE marker in checkpoint: {self.checkpoint}")
+        if expected_fps is not None:
+            fps = json.loads((self.checkpoint / "experiment.json").read_text())["dataset"]["fps"]
+            if fps != expected_fps:
+                raise ValueError(f"Checkpoint uses {fps} Hz, deployment is configured for {expected_fps} Hz")
         manifest_path = self.checkpoint.parent / "transfer_manifest.json"
         if manifest_path.is_file():
             manifest = json.loads(manifest_path.read_text())
@@ -94,6 +98,9 @@ class OrangePolicy:
         if not np.isfinite(raw).all():
             raise ValueError("Non-finite normalized RTC actions")
         return actions, raw, time.perf_counter() - started
+
+
+OrangePolicy = PiperPolicy  # Historical benchmark and deployment entry points.
 
 
 def make_observation(state, frames, task):

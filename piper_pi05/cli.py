@@ -112,6 +112,12 @@ def collect(args, config):
         writer = DatasetWriter(config)
         robot, cameras = hardware(config, args.mock)
         recorder = Recorder(robot, cameras, writer, config)
+        if getattr(args, "policy_checkpoint", None):
+            from .rollout import PolicyRollout
+            recorder.rollout = PolicyRollout.load(args.policy_checkpoint, args.base_dir, config, args.task)
+        elif getattr(args, "policy_server", None):
+            from .rollout import PolicyRollout
+            recorder.rollout = PolicyRollout.from_server(args.policy_server, config, args.task)
         recorder.batch_size = batch_size
         recorder.connect()
         if args.demo_episodes:
@@ -178,7 +184,13 @@ def collect(args, config):
                 except HardwareError as error:
                     control_error(error)
             else:
-                queued.extend(actions)
+                for action in actions:
+                    if action == 'intervention':
+                        recorder.toggle_intervention()
+                        if recorder.rollout is not None and recorder.recording:
+                            message = '人工接管中，Tab 恢复策略。' if recorder.intervening else '策略执行中，Tab 人工接管。'
+                    else:
+                        queued.append(action)
 
         deadline = time.monotonic()
         draw_deadline = deadline
@@ -285,12 +297,16 @@ def collect(args, config):
                                 recorder.enable(keys)
                             first_control_error = None
                             recorder.start(args.task, keys)
-                            message = 'Recording. N ends and returns to start; P/Space stops only.'
+                            message = ('策略执行中。Tab 接管或交还策略；P 停止后回车保存成功、F9 保存失败。' if recorder.rollout
+                                       else 'Recording. N ends and returns to start; P/Space stops only.')
                     elif action == 'stop':
                         recorder.halt()
                         keys.clear()
                         message = 'Episode ended. Enter saves success; Backspace discards.'
-                    elif action == 'save':
+                    elif action in ('save', 'save_failure'):
+                        success = action == 'save'
+                        if not success and recorder.rollout is None:
+                            raise ValueError('F9 保存失败结果只用于策略执行采集')
                         if recorder.recording:
                             raise ValueError('Press N or P before Enter')
                         if recorder.episode is None or recorder.episode.count < 2:
@@ -298,11 +314,11 @@ def collect(args, config):
                         recorder.halt()
                         keys.clear()
                         if batch_size == 1:
-                            future = executor.submit(recorder.save)
+                            future = executor.submit(recorder.save, success)
                             message = 'Saving with official LeRobot API and validating...'
                         else:
-                            count = recorder.queue_success()
-                            message = f'成功片段已暂存 {count}/{batch_size} 条，可立即开始下一条。F8／Start 提前批量写入。'
+                            count = recorder.queue_outcome(success)
+                            message = f'片段已暂存 {count}/{batch_size} 条，可立即开始下一条。F8／Start 提前批量写入。'
                             if count >= batch_size:
                                 future = executor.submit(recorder.flush_batch)
                                 message = f'已收齐 {count} 条，正在批量写入并统一校验。'
@@ -351,7 +367,7 @@ def collect(args, config):
         if future is not None:
             print(f'Saved and validated episode {future.result()}')
         if writer.queued_count:
-            print(f'{writer.queued_count} 条成功片段已暂存，尚未写入训练数据集；下次继续采集或用 recover --flush-batch 提交。', flush=True)
+            print(f'{writer.queued_count} 条片段已暂存，尚未写入训练数据集；下次继续采集或用 recover --flush-batch 提交。', flush=True)
         return 0
     finally:
         # Stop first, including if export or UI processing raised an exception.
@@ -393,6 +409,10 @@ def main(argv=None):
             p.add_argument('--output')
         else:
             p.add_argument('--task', required=True)
+            policy = p.add_mutually_exclusive_group()
+            policy.add_argument('--policy-server', help='Piper RLinf CFG server URL')
+            policy.add_argument('--policy-checkpoint', help='Run the policy during recording; Tab toggles teleoperation')
+            p.add_argument('--base-dir', help='Base model directory for policy rollout')
             p.add_argument('--input', choices=['keyboard', 'gamepad'], default='keyboard')
             p.add_argument('--gamepad-index', type=int, default=0)
             p.add_argument('--gamepad-config', help='松灵教程手柄参数，默认 config/gamepad_agilex.yaml')
@@ -415,6 +435,7 @@ def main(argv=None):
             p.add_argument('--episode')
             group = p.add_mutually_exclusive_group()
             group.add_argument('--save-success', action='store_true')
+            group.add_argument('--save-failure', action='store_true', help='保存策略执行失败的待处理片段')
             group.add_argument('--discard', action='store_true')
             group.add_argument('--flush-batch', action='store_true', help='提交已确认成功、尚未批量写入的全部片段')
     args = parser.parse_args(argv)
@@ -464,7 +485,9 @@ def main(argv=None):
                         if args.episode not in {item['id'] for item in pending}:
                             raise ValueError('Episode is not in the pending list')
                         path = raw / 'episodes' / args.episode
-                        if args.save_success:
+                        if args.save_failure:
+                            print(f'Recovered failed rollout {writer.save(path, False)}')
+                        elif args.save_success:
                             print(f'Recovered episode {writer.save(path, True)}')
                         elif args.discard:
                             writer.discard(path)

@@ -202,4 +202,7 @@ def load_for_inference(checkpoint, device="cuda", base_dir=None, low_memory=Fals
         policy.to(device)
         policy.config.device = str(device)
     pre, post = make_processors(config, manifest["stats"], device)
+    if "recap" in config:
+        from .recap import ConditionedProcessor
+        pre = ConditionedProcessor(pre)
     return policy, pre, post

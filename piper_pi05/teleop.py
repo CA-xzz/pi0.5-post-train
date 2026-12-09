@@ -8,7 +8,8 @@ from .types import HardwareError
 
 MOTION_KEYS = {key for pair in KEY_PAIRS + EEF_KEY_PAIRS for key in pair} | {'z', 'x'}
 ACTIONS = {'e': 'enable', 'space': 'halt', 'n': 'toggle_record', 'p': 'stop',
-           'return': 'save', 'backspace': 'discard', 'escape': 'quit', 'f8': 'flush_batch'}
+           'return': 'save', 'backspace': 'discard', 'escape': 'quit', 'f8': 'flush_batch',
+           'tab': 'intervention', 'f9': 'save_failure'}
 
 
 class KeyboardState:

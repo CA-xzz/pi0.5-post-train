@@ -4,7 +4,7 @@
 
 单卡配置为 `configs/train.json`，DDP 配置为 `configs/train_ddp.json`。两者均读取 `dataset.root` 指定的 LeRobot v3 数据，目录相对于仓库根目录解析，也可使用绝对路径。
 
-轨迹数与帧数读取 `meta/info.json`，不限制数据集规模。轨迹编号须从 0 连续排列，采样频率为 10 FPS。数据需包含双相机、7 维状态与动作，以及采集器生成的 `meta/piper.json`。
+轨迹数与帧数读取 `meta/info.json`，不限制数据集规模。轨迹编号须从 0 连续排列，采样频率为 25 FPS。数据需包含双相机、7 维状态与动作，以及采集器生成的 `meta/piper.json`。
 
 `dataset.split: holdout` 使用独立验证集；`validation_fraction` 指定验证比例，验证轨迹数为轨迹总数乘比例后取整，至少保留一条训练轨迹和一条验证轨迹。轨迹按采集顺序分段，在每段中根据 `seed` 选择验证轨迹。`split: all` 使用全部轨迹训练。单条轨迹可使用 `all`。
 

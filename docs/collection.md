@@ -20,7 +20,7 @@ PIPER_ROS_WORKSPACE="$HOME/piper_ws" bash scripts/install.sh
 - `cameras.image`、`cameras.image2`：固定相机和腕部相机。示例 `/dev/video0`、`/dev/video2` 需替换为本机 RGB 设备。
 - `teleop`：速度、关节限位、工作空间和 TCP。URDF 默认 TCP 相对 `link6` 平移 0.09755 m、绕 Y 轴旋转 π，需与实际工具一致。
 
-OpenCV 配置支持 V4L2 路径；RealSense 可使用 `backend: realsense` 和 `serial`，并在采集环境安装 `pyrealsense2`。两路 RGB 保存为 256 × 256，控制循环默认 50 Hz，数据默认 10 FPS。
+OpenCV 配置支持 V4L2 路径；RealSense 可使用 `backend: realsense` 和 `serial`，并在采集环境安装 `pyrealsense2`。两路 RGB 保存为 256 × 256，控制循环默认 50 Hz，数据默认 25 FPS。
 
 ```bash
 sudo ip link set can0 type can bitrate 1000000

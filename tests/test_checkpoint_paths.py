@@ -27,6 +27,15 @@ def test_arbitrary_completed_checkpoint_directory(tmp_path, monkeypatch, name):
     assert calls[0][1]["base_dir"] == base
 
 
+def test_checkpoint_frame_rate_mismatch_is_rejected_before_loading(tmp_path):
+    from piper_pi05.finetuned import PiperPolicy
+
+    (tmp_path / "COMPLETE").touch()
+    (tmp_path / "experiment.json").write_text('{"dataset": {"fps": 10}}')
+    with pytest.raises(ValueError, match="10 Hz.*25 Hz"):
+        PiperPolicy(tmp_path, expected_fps=25)
+
+
 def test_incomplete_checkpoint_is_rejected(tmp_path):
     from piper_pi05.finetuned import OrangePolicy
     with pytest.raises(ValueError, match="COMPLETE"):

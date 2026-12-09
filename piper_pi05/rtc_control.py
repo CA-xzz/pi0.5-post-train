@@ -1,4 +1,4 @@
-"""10 Hz RTC timeline owned solely by the control thread (no hardware access)."""
+"""RTC action timeline owned solely by the control thread (no hardware access)."""
 from dataclasses import dataclass
 import math
 
@@ -25,7 +25,7 @@ class RTCRequest:
 
 
 class RTCActionTimeline:
-    def __init__(self, fps=10, max_age=1., refiner_steps=DEFAULT_REFINER_STEPS):
+    def __init__(self, fps=25, max_age=1., refiner_steps=DEFAULT_REFINER_STEPS):
         validate_rtc_settings(refiner_steps=refiner_steps)
         self.fps, self.max_age = fps, max_age
         self.refiner_steps = refiner_steps
@@ -67,7 +67,7 @@ class RTCActionTimeline:
             raise HardwareError("Invalid RTC action chunk")
         origin = now if request.origin is None else request.origin
         skipped = max(0, math.floor((now - origin) * self.fps + 1e-8))
-        if skipped >= 10:
+        if skipped >= self.max_age * self.fps:
             raise HardwareError("RTC result arrived beyond its execution horizon")
         self.actions, self.normalized = actions.copy(), normalized.copy()
         self.origin, self.updated = origin, now

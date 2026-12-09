@@ -8,15 +8,15 @@ bash scripts/setup_inference.sh
 
 推理使用本项目训练器生成的混合检查点和基础模型。`--checkpoint` 为必填目录，支持任意训练步和目录名称；`--base-dir` 默认指向 `assets/pi05_base`。本机运动起点由采集环境的 `save-start` 命令生成。
 
-将 `config/orange_policy.yaml` 的 CAN、相机、夹爪行程和控制边界设置为实际设备参数，并与采集配置保持一致。当前执行器使用双相机、7 维绝对动作、10 Hz 和 50 步动作段。
+将 `config/keyboard.yaml` 的 CAN、相机、夹爪行程和控制边界设置为实际设备参数，并与采集配置保持一致。当前执行器使用双相机、7 维绝对动作、25 Hz 和 50 步动作段。
 
 ## 本地部署
 
 ```bash
-bash run_orange.sh \
+bash run_policy.sh \
   --checkpoint outputs/pi05_piper/checkpoints/step_000500 \
   --base-dir assets/pi05_base \
-  --config config/orange_policy.yaml \
+  --config config/keyboard.yaml \
   --task "Pick up the object and place it in the box" \
   --rtc --rtc-refiner-steps 49 --rtc-blend-steps 20 \
   --backend cuda-graph-simplified
@@ -26,7 +26,7 @@ bash run_orange.sh \
 
 ## RTC
 
-`rtc_control.py` 按采集数据的 10 Hz 时间轴管理动作。后台线程生成新动作段，主线程下发当前动作；新结果返回时跳过推理期间已过期的部分。
+`rtc_control.py` 按采集数据的 25 Hz 时间轴管理动作。后台线程生成新动作段，主线程下发当前动作；新结果返回时跳过推理期间已过期的部分。
 
 - `--rtc-refiner-steps`：旧动作段剩余步数达到该值时请求新动作，范围 1 到 49。
 - `--rtc-blend-steps`：新动作段开头参与旧动作前缀引导的步数，范围 1 到 50。

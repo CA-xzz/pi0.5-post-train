@@ -235,7 +235,7 @@ def main():
                    "step_seconds": timings.item(), "world_size": world,
                    "peak_gpu_gib": torch.cuda.max_memory_allocated() / 2**30}
         improved = False
-        if val_loader and (current % t["validate_every"] == 0 or current == stop):
+        if val_loader is not None and (current % t["validate_every"] == 0 or current == stop):
             score = validate_distributed(policy, val_loader, pre, t["validation_noise_repeats"],
                                          config["seed"] + 100, rank, device)
             if not math.isfinite(score):

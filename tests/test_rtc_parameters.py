@@ -17,22 +17,22 @@ def queue(refiner):
 def test_larger_refiner_requests_earlier_at_remaining_threshold():
     assert DEFAULT_REFINER_STEPS == 49
     early, later = queue(49), queue(45)
-    assert not early.ready_to_request(.399)
-    assert early.ready_to_request(.4)
-    assert not later.ready_to_request(.799)
-    assert later.ready_to_request(.8)
-    assert len(early.request(.4).prefix) == 49
-    assert len(later.request(.8).prefix) == 45
+    assert not early.ready_to_request(.339)
+    assert early.ready_to_request(.34)
+    assert not later.ready_to_request(.499)
+    assert later.ready_to_request(.5)
+    assert len(early.request(.34).prefix) == 49
+    assert len(later.request(.5).prefix) == 45
 
 
 def test_trigger_counts_elapsed_steps_inside_new_result():
     timeline = queue(45)
-    request = timeline.request(.8)
-    assert timeline.merge(np.zeros((50, 7)), np.zeros((50, 7)), request, 1.1) == 3
-    assert not timeline.ready_to_request(1.299)
-    assert timeline.ready_to_request(1.3)
+    request = timeline.request(.5)
+    assert timeline.merge(np.zeros((50, 7)), np.zeros((50, 7)), request, .62) == 3
+    assert not timeline.ready_to_request(.699)
+    assert timeline.ready_to_request(.7)
     timeline.clear()
-    assert timeline.ready_to_request(1.3)
+    assert timeline.ready_to_request(.7)
 
 
 def test_trigger_keeps_existing_stale_queue_timeout():

@@ -38,7 +38,7 @@ def main():
                 case = cases[i % len(cases)]
                 observation = dict(case["observation"])
                 if i == 5:
-                    observation["task"] = "Pick up the orange"
+                    observation["task"] = "Use an alternative task instruction"
                     observation["observation.state"] = observation["observation.state"].clone() + 0.01
                 prefix = None if length is None else case["prefix"][:length].numpy().copy()
                 seed = 8000 + i

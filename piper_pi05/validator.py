@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 import numpy as np
-from .dataset_writer import read_json, episode_frames
+from .dataset_writer import read_json, episode_frames, episode_outcome
 from .control import JOINT_NAMES
 
 
@@ -31,12 +31,18 @@ def validate_dataset(root, *, allow_dirty=False):
         for stat in ('min', 'max', 'mean', 'std', 'q01', 'q99'):
             if np.asarray(stats[stat]).shape != (7,) or not np.isfinite(stats[stat]).all():
                 raise ValueError(f'Invalid official dataset statistics: {key}/{stat}')
+    outcomes = metadata.get("recap_episodes")
+    if outcomes is not None and len(outcomes) != len(metadata["episode_ids"]):
+        raise ValueError("RECAP outcome count differs from exported episodes")
     count = 0
     for episode_index, identity in enumerate(metadata['episode_ids']):
         path = raw / 'episodes' / identity
         episode = read_json(path / 'episode.json')
-        if episode['episode_index'] != episode_index or episode['success'] is not True:
+        if (episode['episode_index'] != episode_index or type(episode['success']) is not bool
+                or (not episode['success'] and not episode.get('policy_checkpoint'))):
             raise ValueError('Invalid episode index/success label')
+        if outcomes is not None and outcomes[episode_index] != episode_outcome(path, episode):
+            raise ValueError(f"RECAP outcome or intervention mismatch in episode {episode_index}")
         for index, row, state, action in episode_frames(path, config):
             item = dataset[count]
             if item['episode_index'].item() != episode_index or item['frame_index'].item() != index:

@@ -21,8 +21,8 @@ def load_config(filename):
     if config["schema_version"] != 1:
         raise ValueError("Unsupported configuration schema")
     d, m, t = config["dataset"], config["model"], config["train"]
-    if d["action_representation"] != "joint_absolute" or d["fps"] != 10:
-        raise ValueError("This experiment uses the original 10 Hz absolute-action dataset")
+    if d["action_representation"] != "joint_absolute" or type(d["fps"]) is not int or d["fps"] <= 0:
+        raise ValueError("Expected absolute joint actions and a positive integer dataset FPS")
     if d["split"] not in {"holdout", "all"}:
         raise ValueError("split must be holdout or all")
     if not 1 <= m["n_action_steps"] <= m["chunk_size"]:
@@ -34,6 +34,8 @@ def load_config(filename):
         raise ValueError("warmup_steps must lie inside the training run")
     if config["lora"]["dropout"] != 0:
         raise ValueError("Keep dropout=0 with the upstream checkpoint RNG behavior")
+    if "recap" in config:
+        raise ValueError("For RECAP use pi05_train.configure_recap and pi05_train.rlinf_recap")
     return config
 
 
@@ -43,6 +45,12 @@ def sha256(filename):
         for block in iter(lambda: f.read(8 * 1024 * 1024), b""):
             h.update(block)
     return h.hexdigest()
+
+
+def dataset_fingerprint(root):
+    hashes = {str(f.relative_to(root)): sha256(f) for f in sorted(root.rglob("*")) if f.is_file()}
+    digest = hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
+    return digest, hashes
 
 
 def filter_physical_frames(values, settings):
@@ -100,9 +108,25 @@ def compute_training_stats(values, train_mask):
     return stats
 
 
-def split_episodes(episode_count, settings, seed):
+def split_episodes(episode_count, settings, seed, tasks=None):
     if settings["split"] == "all":
         return list(range(episode_count)), []
+    if "validation_episodes" in settings:
+        val_ids = settings["validation_episodes"]
+        if (not 0 < len(val_ids) < episode_count or len(set(val_ids)) != len(val_ids)
+                or any(type(ep) is not int or not 0 <= ep < episode_count for ep in val_ids)):
+            raise ValueError("Invalid validation episode IDs")
+        return sorted(set(range(episode_count)) - set(val_ids)), val_ids
+    if tasks is not None:
+        groups = {}
+        for episode, task in enumerate(tasks):
+            groups.setdefault(task, []).append(episode)
+        val_ids = []
+        for group in groups.values():
+            if len(group) > 1:
+                _, picks = split_episodes(len(group), settings, seed)
+                val_ids.extend(group[i] for i in picks)
+        return sorted(set(range(episode_count)) - set(val_ids)), sorted(val_ids)
     if episode_count < 2:
         raise ValueError("Holdout requires at least two episodes; use split=all for one")
     rng = np.random.default_rng(seed)
@@ -140,6 +164,10 @@ def prepare_data(config):
         if info["features"][key]["dtype"] != "video":
             raise ValueError(f"Missing camera: {key}")
     columns = ["index", "episode_index", "frame_index", "timestamp", "observation.state", "action"]
+    stratify = d.get("stratify_by_task") and d["split"] == "holdout" and "validation_episodes" not in d
+    if stratify:
+        columns.append("task_index")
+    tasks = []
     rows = []
     for f in sorted((root / "data").rglob("*.parquet")):
         rows.extend(pq.read_table(f, columns=columns).to_pylist())
@@ -160,7 +188,12 @@ def prepare_data(config):
         if not np.allclose([r["timestamp"] for r in selected], np.arange(len(indices)) / d["fps"], atol=1e-5):
             raise ValueError(f"Broken timestamps in episode {ep}")
         lengths[str(ep)] = len(indices)
-    train_ids, val_ids = split_episodes(episode_count, d, config["seed"])
+        if stratify:
+            task = selected[0]["task_index"]
+            if any(row["task_index"] != task for row in selected):
+                raise ValueError(f"Episode {ep} has multiple tasks but only one outcome")
+            tasks.append(task)
+    train_ids, val_ids = split_episodes(episode_count, d, config["seed"], tasks if stratify else None)
     train_mask = np.isin(episodes, train_ids)
     values = {}
     for key in ["observation.state", "action"]:
@@ -178,8 +211,7 @@ def prepare_data(config):
         raise ValueError("Non-finite values; enable outlier_filter to exclude invalid frames")
     stats = compute_training_stats(values, train_mask & valid_frames)
     # All files, including videos, bind checkpoint/resume to this dataset.
-    hashes = {str(f.relative_to(root)): sha256(f) for f in sorted(root.rglob("*")) if f.is_file()}
-    digest = hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
+    digest, hashes = dataset_fingerprint(root)
     manifest = {"dataset_sha256": digest, "files": hashes, "fps": d["fps"],
                 "frames": len(rows), "train_episodes": train_ids, "validation_episodes": val_ids,
                 "episode_lengths": lengths, "normalization_source": "training episodes only",

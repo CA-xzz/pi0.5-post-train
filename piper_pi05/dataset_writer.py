@@ -48,6 +48,22 @@ def read_rows(episode):
     return rows
 
 
+def episode_outcome(path, meta):
+    record = {"episode_index": meta["episode_index"], "success": meta["success"], "interventions": []}
+    if meta.get("policy_checkpoint"):
+        record["policy_checkpoint"] = meta["policy_checkpoint"]
+        intervals = record["interventions"]
+        for i, row in enumerate(read_rows(path)):
+            if type(row.get("is_human_intervention")) is not bool:
+                raise ValueError(f"Missing intervention flag in rollout {path.name}, frame {i}")
+            if row["is_human_intervention"]:
+                if intervals and intervals[-1][1] == i:
+                    intervals[-1][1] = i + 1
+                else:
+                    intervals.append([i, i + 1])
+    return record
+
+
 class RawEpisode:
     def __init__(self, directory, task):
         if not task.strip():
@@ -56,7 +72,10 @@ class RawEpisode:
         self.path.mkdir(parents=True)
         self.meta = {"id": self.path.name, "task": task.strip(), "state": "recording",
                      "success": None, "created_unix": time.time(), "episode_index": None,
-                     "boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip()}
+                     "boot_id": None}
+        boot_id = Path("/proc/sys/kernel/random/boot_id")
+        if boot_id.exists():
+            self.meta["boot_id"] = boot_id.read_text().strip()
         atomic_json(self.path / "episode.json", self.meta)
         self.stream = (self.path / "observations.jsonl").open("a")
         self.count = 0
@@ -79,6 +98,8 @@ class RawEpisode:
                "cameras": {n: frame_metadata(f) for n, f in observation.cameras.items()},
                "camera_skew_s": {n: f.timestamp - r.timestamp for n, f in observation.cameras.items()},
                "camera_pair_skew_s": observation.cameras["image"].timestamp - observation.cameras["image2"].timestamp}
+        if self.meta.get("policy_checkpoint"):
+            row["is_human_intervention"] = observation.is_human_intervention
         self.stream.write(json.dumps(row, allow_nan=False) + "\n")
         self.stream.flush()
         os.fsync(self.stream.fileno())
@@ -191,17 +212,24 @@ class DatasetWriter:
         return len(self._queued_ids)
 
     def queue_success(self, episode):
+        return self.queue_outcome(episode, True)
+
+    def queue_outcome(self, episode, success):
         """Durably confirm one demonstration; defer export and full validation."""
         if (self.raw_root / 'dirty.json').exists():
             raise ValueError('上一批写入未完成，请先重试批量写入')
         path = Path(episode)
         meta = read_json(path / 'episode.json')
+        if type(success) is not bool or (not success and not meta.get("policy_checkpoint")):
+            raise ValueError("Only policy rollouts can be saved with a failed outcome")
         if meta['state'] == 'queued':
+            if meta["success"] != success:
+                raise ValueError("Queued episode already has a different outcome")
             self._refresh_queue()
             return self.queued_count
         if meta['state'] != 'pending' or meta.get('observations', 0) < 2:
             raise ValueError('只能确认已结束且至少有两帧的片段')
-        meta.update(state='queued', success=True, queued_unix=time.time())
+        meta.update(state='queued', success=success, queued_unix=time.time())
         atomic_json(path / 'episode.json', meta)
         self._queued_ids.append(path.name)
         return self.queued_count
@@ -226,7 +254,7 @@ class DatasetWriter:
                 raise ValueError('Batch journal episode order does not match manifest')
             path = self.raw_root / 'episodes' / identity / 'episode.json'
             meta = read_json(path)
-            meta.update(state='approved', success=True, episode_index=index)
+            meta.update(state='approved', episode_index=index)
             atomic_json(path, meta)
         atomic_json(self.raw_root / 'manifest.json', self.manifest)
 
@@ -241,7 +269,7 @@ class DatasetWriter:
             identities = list(self._queued_ids)
             count = len(identities)
             if not count:
-                raise ValueError('没有待批量写入的成功片段')
+                raise ValueError('没有待批量写入的片段')
             paths = [self.raw_root / 'episodes' / identity for identity in identities]
             for index, path in enumerate(paths):
                 self.batch_status = f'正在检查原始片段 {index + 1}/{count}'
@@ -287,8 +315,8 @@ class DatasetWriter:
         meta = read_json(path / "episode.json")
         if meta["state"] == "approved":
             raise ValueError("Episode was already saved")
-        if success is not True:
-            raise ValueError("Only successful episodes may be saved; discard failed demonstrations")
+        if type(success) is not bool or (not success and not meta.get("policy_checkpoint")):
+            raise ValueError("Only policy rollouts can be saved with a failed outcome")
         # Validate the complete episode before mutating the dataset.
         self._validate_episode(path)
         index = len(self.manifest["approved_episodes"])
@@ -348,12 +376,21 @@ class DatasetWriter:
         finally:
             dataset.finalize()
 
+    def _outcome_records(self):
+        records = []
+        for entry in self.manifest["approved_episodes"]:
+            directory = self.raw_root / "episodes" / entry
+            meta = read_json(directory / "episode.json")
+            records.append(episode_outcome(directory, meta))
+        return records
+
     def _write_metadata(self, root):
         versions = {n: importlib.metadata.version(n) for n in ("lerobot", "piper-sdk", "numpy", "scipy")}
         atomic_json(root / "meta/piper.json", {
             "config": self.config, "versions": versions,
             "raw_directory": os.path.relpath(self.raw_root, root),
             "episode_ids": self.manifest["approved_episodes"],
+            "recap_episodes": self._outcome_records(),
             "action_representation": "joint_absolute",
             "teleop_mode": self.config['teleop']['mode'],
             "kinematics": (read_json(Path(__file__).parent / 'native/provenance.json')

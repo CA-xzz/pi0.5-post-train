@@ -1,4 +1,4 @@
-fps: 10
+fps: 25
 control_hz: 50
 dataset_root: datasets/piper_joint_absolute
 repo_id: local/piper_joint_absolute

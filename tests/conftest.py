@@ -15,7 +15,7 @@ def config(tmp_path):
 
 
 def observation(index, *, offset=0):
-    stamp = 100.0 + offset + index * .1
+    stamp = 100.0 + offset + index / 25
     joints = np.array([.001 * index, .3, -.3, 0, 0, 0])
     state = np.r_[joints, .8].astype(np.float32)
     action = np.r_[joints + np.array([.005, 0, 0, 0, 0, 0]), .75].astype(np.float32)

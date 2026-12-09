@@ -4,7 +4,7 @@
   "dataset": {
     "root": "datasets/piper_joint_absolute",
     "repo_id": "local/piper_joint_absolute",
-    "fps": 10,
+    "fps": 25,
     "split": "holdout",
     "image_keys": [
       "observation.images.image",

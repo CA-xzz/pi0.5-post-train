@@ -40,6 +40,7 @@ class Observation:
     command_timestamp: float
     command_completed_timestamp: float
     state: np.ndarray
+    is_human_intervention: bool = False
 
 
 

@@ -186,6 +186,10 @@ class LocalWindow:
         details = [f'任务：{task_text(task)}', chinese(message),
                    f'计时：{recorder.recording_elapsed_s:.1f} 秒　帧数：{count}　待写入：{queued}/{batch_size} 条　已校验：{approved} 条　控制：{"已接管" if recorder.robot.armed else "已停止"}',
                    '关节角度（度）：' + '　'.join(f'{q:+.1f}' for q in np.rad2deg(state[:6])) + f'　夹爪开度：{robot.opening_m * 1000:.1f} 毫米']
+        if getattr(recorder, 'rollout', None):
+            role = '人工接管' if recorder.intervening else '策略执行'
+            details.append(f'{role} · Tab 切换控制' if recorder.recording
+                           else '结束后：回车保存成功，F9 保存失败，退格丢弃')
         if saving and getattr(recorder.writer, 'batch_status', ''):
             details[1] = recorder.writer.batch_status
         if hasattr(recorder.jog, 'kinematics'):

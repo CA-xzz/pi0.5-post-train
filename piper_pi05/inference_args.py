@@ -2,8 +2,11 @@
 from pathlib import Path
 
 
-def add_policy_paths(parser, *, dataset=False):
-    parser.add_argument("--checkpoint", type=Path, required=True,
+def add_policy_paths(parser, *, dataset=False, server=False):
+    group = parser.add_mutually_exclusive_group(required=True) if server else parser
+    if server:
+        group.add_argument("--policy-server", help="Piper RLinf CFG server URL")
+    group.add_argument("--checkpoint", type=Path, required=not server,
                         help="Mixed LoRA/expert checkpoint directory, at any training step")
     parser.add_argument("--base-dir", type=Path, help="Base model directory; default assets/pi05_base")
     if dataset:

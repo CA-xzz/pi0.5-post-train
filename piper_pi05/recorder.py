@@ -2,6 +2,7 @@ import time
 import numpy as np
 from .control import JointJog, CartesianJog, state_vector
 from .types import Observation, HardwareError
+from .policy_control import bounded_policy_target
 from .teleop import Watchdog, MOTION_KEYS
 
 
@@ -9,6 +10,8 @@ class Recorder:
     def __init__(self, robot, cameras, writer, config):
         self.robot, self.cameras, self.writer, self.config = robot, cameras, writer, config
         self.episode = None
+        self.rollout = None
+        self.intervening = False
         self.recording = False
         self.recording_started_at = None
         self.returning = False
@@ -69,15 +72,25 @@ class Recorder:
         if not self.robot.armed or not keys.focused:
             raise ValueError('Press E in the focused window, then press N')
         self.episode = self.writer.new_episode(task)
-        if getattr(keys, 'source_metadata', None):
+        if self.rollout is not None:
+            self.rollout.reset()
+            self.intervening = False
+            self.episode.meta["policy_checkpoint"] = self.rollout.checkpoint
+        if self.rollout is not None or getattr(keys, 'source_metadata', None):
             from .dataset_writer import atomic_json
-            self.episode.meta['input_device'] = keys.source_metadata
+            self.episode.meta['input_device'] = getattr(keys, 'source_metadata', None)
             atomic_json(self.episode.path / 'episode.json', self.episode.meta)
         self.last_result = None
         self.recording = True
         self.recording_started_at = time.monotonic()
         self.last_sample_time = None
         self.tick_index = 0
+
+    def toggle_intervention(self):
+        if self.rollout is None or not self.recording:
+            return
+        self.rollout.reset()
+        self.intervening = not self.intervening
 
     def tick(self, keys, before_send=None):
         self.watchdog.beat()
@@ -100,7 +113,19 @@ class Recorder:
             analog = {} if motion is None else {'motion': motion}
             if motion is not None and getattr(keys, 'motion_frame', 'base') != 'base':
                 analog['frame'] = keys.motion_frame
-            target = self.jog.next(state, held, dt, self.robot.forward_position, **analog)
+            manual = self.rollout is None or not self.recording or self.intervening
+            intervention = self.recording and self.intervening
+            generation = self.rollout.generation if self.rollout is not None else None
+            if manual:
+                target = self.jog.next(state, held, dt, self.robot.forward_position, **analog)
+            else:
+                previous = self.robot.last_command.target if self.robot.last_command else state
+                desired = self.rollout.desired(state, frames, self.episode.meta["task"])
+                if desired is None:
+                    desired = self.jog.bounded_hold(state)
+                    desired[6] = previous[6]
+                target = bounded_policy_target(desired, state, previous, dt, self.config["teleop"],
+                                               self.robot.forward_position)
             if before_send:
                 before_send()
             with self.robot.control_lock:
@@ -109,7 +134,10 @@ class Recorder:
                     if time.monotonic() - robot.timestamp > self.config['sync']['max_command_delay_s']:
                         raise HardwareError('Feedback is too old to label a new command')
                     analog_changed = motion is not None and not np.array_equal(np.sign(motion), np.sign(keys.motion))
-                    if (held ^ keys.held) & MOTION_KEYS or analog_changed:
+                    mode_changed = self.rollout is not None and generation != self.rollout.generation
+                    if mode_changed or (manual and ((held ^ keys.held) & MOTION_KEYS or analog_changed)):
+                        if mode_changed:
+                            intervention = False
                         # A direction was released/changed while IK was running: hold this tick.
                         target = self.jog.bounded_hold(state)
                         if self.robot.last_command is not None:
@@ -125,7 +153,7 @@ class Recorder:
             if command.completed_timestamp - robot.timestamp > self.config['sync']['max_command_delay_s']:
                 raise HardwareError('CAN command latency exceeds synchronization limit')
             observation = Observation(started, robot, frames, command.target.copy(), command.timestamp,
-                                      command.completed_timestamp, state)
+                                      command.completed_timestamp, state, intervention)
             if due and self.recording:
                 if self.last_sample_time is not None:
                     dt_sample = started - self.last_sample_time
@@ -139,6 +167,9 @@ class Recorder:
     def stop(self, reason='operator'):
         self.recording = False
         self.recording_started_at = None
+        self.intervening = False
+        if self.rollout is not None:
+            self.rollout.reset()
         if self.episode is not None:
             self.episode.stop(reason)
 
@@ -150,22 +181,25 @@ class Recorder:
             self.stop(reason)
             self.last_tick = None
 
-    def save(self):
+    def save(self, success=True):
         if self.recording:
             raise ValueError('Press P before saving')
         if self.episode is None:
             raise ValueError('No pending episode')
         count = self.episode.count
-        index = self.writer.save(self.episode.path, True)
+        index = self.writer.save(self.episode.path, success)
         self.last_result = {'state': 'saved', 'index': index, 'frames': count}
         self.episode = None
         return index
 
     def queue_success(self):
+        return self.queue_outcome(True)
+
+    def queue_outcome(self, success):
         if self.recording or self.episode is None:
-            raise ValueError('请先结束录制，再确认成功片段')
+            raise ValueError('请先结束录制，再确认片段结果')
         count = self.episode.count
-        queued = self.writer.queue_success(self.episode.path)
+        queued = self.writer.queue_outcome(self.episode.path, success)
         self.last_result = {'state': 'queued', 'frames': count}
         self.episode = None
         return queued
@@ -200,3 +234,5 @@ class Recorder:
                             self.jog.kinematics.close()
                     finally:
                         self.writer.close()
+                        if self.rollout is not None:
+                            self.rollout.close()
