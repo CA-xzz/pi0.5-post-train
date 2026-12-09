@@ -43,9 +43,15 @@ def settings(args, root, run):
         if args.stage == "advantages":
             overrides = [f"data.advantage_lookahead_step={DEFAULT_ADVANTAGE_LOOKAHEAD}", *overrides]
         cfg = compose(config_name=STAGES[args.stage][0], overrides=overrides)
-    paths = {split: [{"dataset_path": str(run / row["directory"]), "type": row["type"], "weight": 1.0,
-                      "robot_type": "libero"} for row in catalog[split]] for split in ("train", "eval")}
-    cfg.data.train_data_paths = paths["train"]
+    paths = {}
+    for split in ("train", "eval", "score"):
+        if split in catalog:
+            paths[split] = [
+                {"dataset_path": str((run / row["directory"]).resolve()), "type": row["type"],
+                 "weight": 1.0, "robot_type": "libero"}
+                for row in catalog[split]
+            ]
+    cfg.data.train_data_paths = paths.get("score", paths["train"]) if args.stage == "advantages" else paths["train"]
     if args.stage in ("returns", "value"):
         cfg.data.eval_data_paths = paths["eval"]
         cfg.data.tag = "piper"
@@ -71,9 +77,15 @@ def settings(args, root, run):
         trained = OmegaConf.load(run / "value.yaml")
         if not critic_dir.is_relative_to(run / trained.runner.logger.experiment_name / "checkpoints"):
             raise ValueError("Select the trained critic from this round's value checkpoints")
+        score_overrides = {item.split("=", 1)[0].lstrip("+") for item in args.override}
         for key in ("critic_expert_variant", "num_bins", "v_min", "v_max", "siglip_path", "gemma3_path"):
+            if ("score" in paths and key not in ("siglip_path", "gemma3_path")
+                    and f"advantage.model.{key}" not in score_overrides):
+                cfg.advantage.model[key] = trained.actor.model[key]
             if trained.actor.model[key] != cfg.advantage.model[key]:
                 raise ValueError(f"Value configuration differs at {key}")
+        if "score" in paths and "data.model_type" not in score_overrides:
+            cfg.data.model_type = trained.data.model_type
         if cfg.data.model_type != trained.data.model_type:
             raise ValueError("Advantage scoring must use the critic's data.model_type")
         for key in ("return_min", "return_max"):
@@ -94,7 +106,12 @@ def settings(args, root, run):
             raise ValueError("Policy normalization differs from the training export")
         cfg.actor.model.model_path = str(checkpoint)
         cfg.actor.model.openpi.config_name = PRESET
-        cfg.data.advantage_tag = "piper"
+        if (run / "crossfit").exists():
+            from .crossfit_recap import verify_labels
+            verify_labels(run, catalog)
+            cfg.data.advantage_tag = "piper_oof"
+        else:
+            cfg.data.advantage_tag = "piper"
         if cfg.actor.model.openpi.action_env_dim != 7 or not 5 <= cfg.actor.model.openpi.action_chunk <= 10:
             raise ValueError("The Piper interface requires 5 to 10 steps of 7 absolute joint/gripper actions")
     return cfg
@@ -105,6 +122,24 @@ def run_lock(run):
     with (run / ".rlinf.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield
+
+
+def launch(stage, root, run, content, nproc=1):
+    filename = run / f"{stage}.yaml"
+    if filename.exists() and filename.read_text() != content:
+        raise ValueError(f"Configuration changed for {stage}; use a new run directory")
+    prefix = [sys.executable]
+    if nproc != 1:
+        if stage != "advantages" or nproc < 1:
+            raise ValueError("--nproc applies to multi-GPU advantage scoring")
+        prefix += ["-m", "torch.distributed.run", "--standalone", f"--nproc-per-node={nproc}"]
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(root), os.environ.get("PYTHONPATH", "")]))
+    with TemporaryDirectory(dir=run) as temp:
+        pending = Path(temp) / filename.name
+        pending.write_text(content)
+        subprocess.run([*prefix, str(root / STAGES[stage][1]), "--config-path", temp,
+                        "--config-name", stage, "hydra.job.chdir=False"], cwd=run, env=env, check=True)
+        pending.replace(filename)
 
 
 def main():
@@ -131,21 +166,7 @@ def main():
         if args.stage == "cfg":
             sys.path.insert(0, str(root))
             verify_weights(Path(cfg.actor.model.model_path), cfg.actor.model.openpi)
-        filename = run / f"{args.stage}.yaml"
-        if filename.exists() and filename.read_text() != content:
-            raise ValueError(f"Configuration changed for {args.stage}; use a new run directory")
-        prefix = [sys.executable]
-        if args.nproc != 1:
-            if args.stage != "advantages" or args.nproc < 1:
-                p.error("--nproc applies to multi-GPU advantage scoring")
-            prefix += ["-m", "torch.distributed.run", "--standalone", f"--nproc-per-node={args.nproc}"]
-        env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(root), os.environ.get("PYTHONPATH", "")]))
-        with TemporaryDirectory(dir=run) as temp:
-            pending = Path(temp) / filename.name
-            pending.write_text(content)
-            subprocess.run([*prefix, str(root / STAGES[args.stage][1]), "--config-path", temp,
-                            "--config-name", args.stage, "hydra.job.chdir=False"], cwd=run, env=env, check=True)
-            pending.replace(filename)
+        launch(args.stage, root, run, content, args.nproc)
 
 
 if __name__ == "__main__":

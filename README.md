@@ -127,27 +127,28 @@ cp assets/pi05_base/paligemma_tokenizer.model "$OPENPI_DATA_HOME/big_vision/"
 
 `--split-from` 适用于沿用原轨迹编号的累积数据集。在独立数据集上，可用 `--validation-episodes 1 4` 指定要保留的轨迹编号，省略划分参数则全部用于训练。已确认全部成功的旧示范可用 `--successful-demos`。外部结果文件可用 `--annotations`，其中 `dataset_sha256` 对应原数据集摘要，`episodes` 为含 `episode_index`、`success` 和左闭右开 `interventions` 区间的记录。检查点转换会把语言模型 LoRA 合并到基础权重，保留完整动作专家，供 RLinf 微调。
 
-### 训练价值模型、标注优势和训练 CFG 策略
+### 五折交叉拟合、优势标注与 CFG 训练
+
+每轮先计算回报，再用五折交叉拟合（cross-fitting）生成策略训练标签。分折单位是整条训练轨迹。程序按示范或策略采集、成功或失败、是否发生接管分层，再打乱各层的轨迹并均匀分配。外部验证轨迹保留在原验证集中。
 
 ```bash
 "$rlpy" -m pi05_train.rlinf_recap returns --run-dir "$run"
 
-"$rlpy" -m pi05_train.rlinf_recap value --run-dir "$run" \
-  --siglip "$siglip" --gemma "$gemma" \
-  --override runner.max_steps=3000 --override runner.save_interval=3000
-
-critic="$run/value/checkpoints/global_step_3000/actor/model_state_dict"
-"$rlpy" -m pi05_train.rlinf_recap advantages --run-dir "$run" \
-  --siglip "$siglip" --gemma "$gemma" --value-checkpoint "$critic"
+"$rlpy" -m pi05_train.crossfit_recap --run-dir "$run" \
+  --siglip "$siglip" --gemma "$gemma" --folds 5 --seed 42 --steps 3000
 
 "$rlpy" -m pi05_train.rlinf_recap cfg --run-dir "$run" \
   --policy-checkpoint "$run/initial_policy" \
   --override runner.max_steps=3000 --override runner.save_interval=3000
 ```
 
-默认每步奖励为 −1，成功终止为 0，失败终止为 −300。优势标注默认向前看 25 步，在 25 Hz 下对应 1 秒，使用所有训练帧优势的第 70 百分位数作阈值。RLinf 将 SFT 示范标为正样本，rollout 按优势打标，包含人工接管的帧也遵循该规则。CFG 默认仅对正样本加入优势条件，正样本有 10% 的概率省略条件，负样本保留原任务指令。训练和推理都沿用上游 `pi05_libero` 配置，任务提示由数据提供，`discrete_state_input=False` 表示提示中不加入离散化的关节状态。
+每个价值模型从相同的预训练骨干独立开始，用四折训练，只给剩余一折打分。单模型和五折交叉拟合都默认用 25 步计算优势，在 25 Hz 下对应 1 秒。同一轨迹的当前观测和后续观测由同一个模型估值。各折共用由奖励规则、折扣和最长训练轨迹推得的回报范围。程序按原始轨迹和帧编号合并连续优势，再用全部折外训练帧的第 70 百分位数统一打标。示范帧沿用 RLinf 的正标签，策略轨迹及其接管帧使用统一阈值。
 
-脚本从固定版本的上游 YAML 读取参数。可用 `--show-config` 核对当前阶段的完整配置，用 `--override` 调整批量大小或学习率。价值模型和策略训练使用 RLinf 的 Ray/FSDP，优势计算可用 `--nproc 4` 进行四卡推理。回报和优势分别写入各导出数据集的 `meta/returns_piper.parquet` 和训练数据集的 `meta/advantages_piper.parquet`。
+默认每步奖励为 −1，成功终止为 0，失败终止为 −300。CFG 默认仅对正样本加入优势条件，正样本有 10% 的概率省略条件。训练和推理沿用上游 `pi05_libero` 配置，任务提示来自数据，`discrete_state_input=False` 表示提示中不加入离散化的关节状态。
+
+`--steps` 指每折的训练步数。五折需要至少五条训练轨迹，样本较少时可设 `--folds 2`。可用 `--value-override actor.micro_batch_size=4` 调整每卡训练批量，用 `--score-override advantage.batch_size=16` 调整标注批量，用 `--nproc 4` 启用四卡标注。各折顺序运行，使用 RLinf 的 Ray/FSDP 训练。分折数据额外占用约一份训练集的磁盘空间，各折分别保存检查点。中断后重新执行相同命令会复用已完成的阶段。已有 N=10 的轮次如需改用 N=25，请在新的轮次目录重新生成优势标签。
+
+分折名单在 `$run/crossfit/plan.json`。每个训练数据集的 `meta/advantages_piper_oof.parquet` 保留原始 Piper 帧号 `source_index`、折号 `fold`、当前和后续价值、连续优势及最终标签。`$run/crossfit/complete.json` 记录全局阈值和总帧数。CFG 会读取已完成的折外标签。已有的单价值模型实验仍可使用 `rlinf_recap value` 与 `rlinf_recap advantages`，在独立轮次目录中生成和使用 `advantages_piper.parquet`。
 
 ### CFG 推理与下一轮采集
 
