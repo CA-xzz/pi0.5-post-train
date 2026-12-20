@@ -12,7 +12,7 @@
 
 训练时 RTC 采用 [Training-Time Action Conditioning](https://arxiv.org/abs/2512.05964)。训练器为每个样本独立抽取延迟步数 d，保留前 d 步示范动作，将这些位置的去噪时间设为 0。只对后续有效动作的 7 个维度计算损失。轨迹末尾会缩短前缀，至少保留一个有效预测目标。未设置 `model.rtc_training_max_delay` 或设为 0 时沿用普通训练。
 
-下列配置使用 25 Hz 数据和 50 步动作段，最大延迟为 12 步，覆盖 480 毫秒。最大延迟应小于动作段长度，并按实际控制频率和推理耗时设置。10 Hz 橙子任务可设置为 9 步，并同步修改 `dataset.fps`、数据目录与部署配置。训练和验证使用相同的延迟范围。
+下列配置使用 25 Hz 数据和 50 步动作段，最大延迟为 12 步，覆盖 480 毫秒。最大延迟应小于动作段长度，并按实际控制频率和推理耗时设置。训练配置的 `dataset.fps` 和部署频率应与数据集一致。训练和验证使用相同的延迟范围。
 
 ```bash
 # 单卡
@@ -22,7 +22,7 @@ CUDA_VISIBLE_DEVICES=0 bash scripts/train.sh --config configs/train_rtc.json --e
 CUDA_VISIBLE_DEVICES=0,1,2,3 bash scripts/train_ddp.sh --config configs/train_ddp_rtc.json --execute
 ```
 
-两份配置默认从基础模型微调 1000 步。若已有兼容的混合检查点，在配置的 `train` 对象内增加 `"initial_checkpoint": "outputs/pi05_piper/checkpoints/step_001250"`，替换成实际目录。训练器核对基础模型、动作表示、相机、采样频率、分词器与 LoRA 配置，加载可训练参数，使用新优化器和新输出目录。恢复同一实验时用 `--resume`，恢复的训练状态优先。
+两份配置默认从基础模型微调 1000 步。若已有兼容的混合检查点，在配置的 `train` 对象内增加 `"initial_checkpoint": "outputs/pi05_piper/checkpoints/step_000500"`，替换成实际目录。训练器核对基础模型、动作表示、相机、采样频率、分词器与 LoRA 配置，加载可训练参数，使用新优化器和新输出目录。恢复同一实验时用 `--resume`，恢复的训练状态优先。
 
 四卡短测可加 `--stop-after 2`，恢复时去掉该参数并指定 `--resume outputs/pi05_piper_ddp_rtc/checkpoints/step_000002`。训练环境下可用 `python -m pytest -q tests/test_trained_rtc.py` 在 CPU 检查小模型前向、反向和动作生成。
 

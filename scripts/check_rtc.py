@@ -8,7 +8,7 @@ from datetime import datetime
 import numpy as np
 import torch
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
-from piper_pi05.finetuned import OrangePolicy, ROOT
+from piper_pi05.finetuned import PiperPolicy, ROOT
 
 
 def main():
@@ -19,7 +19,7 @@ def main():
     parser.add_argument("--backend", choices=("eager", "cuda-graph", "cuda-graph-simplified"), default="eager")
     parser.add_argument("--delay", type=int)
     args = parser.parse_args()
-    model = OrangePolicy(**policy_paths(args), rtc_mode=args.rtc_mode, backend=args.backend,
+    model = PiperPolicy(**policy_paths(args), rtc_mode=args.rtc_mode, backend=args.backend,
                          rtc_blend_steps=args.rtc_blend_steps)
     delay = args.delay if args.delay is not None else min(4, model.max_delay)
     if not 0 <= delay <= min(model.max_delay, 45):
@@ -67,7 +67,7 @@ def main():
     tag = f"{args.rtc_mode}_{args.backend}_d{delay}"
     if not model.trained:
         tag += f"_blend{args.rtc_blend_steps}"
-    out = ROOT/f"reports/inference/orange_pick_place/rtc_{model.checkpoint.name}_{tag}.json"
+    out = ROOT/f"reports/inference/offline/rtc_{model.checkpoint.name}_{tag}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report,indent=2)+"\n")
     print(json.dumps(report,indent=2),flush=True)

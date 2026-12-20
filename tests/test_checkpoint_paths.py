@@ -21,7 +21,7 @@ def test_arbitrary_completed_checkpoint_directory(tmp_path, monkeypatch, name):
     monkeypatch.setattr(finetuned.torch, "set_num_threads", lambda _: None)
     monkeypatch.setattr(finetuned.torch.cuda, "synchronize", lambda: None)
     base = tmp_path / "base"
-    model = finetuned.OrangePolicy(checkpoint, base_dir=base)
+    model = finetuned.PiperPolicy(checkpoint, base_dir=base)
     assert model.checkpoint == checkpoint.resolve()
     assert calls[0][0] == checkpoint.resolve()
     assert calls[0][1]["base_dir"] == base
@@ -37,9 +37,9 @@ def test_checkpoint_frame_rate_mismatch_is_rejected_before_loading(tmp_path):
 
 
 def test_incomplete_checkpoint_is_rejected(tmp_path):
-    from piper_pi05.finetuned import OrangePolicy
+    from piper_pi05.finetuned import PiperPolicy
     with pytest.raises(ValueError, match="COMPLETE"):
-        OrangePolicy(tmp_path / "unfinished")
+        PiperPolicy(tmp_path / "unfinished")
 
 
 def test_trained_mode_rejects_legacy_weights(tmp_path, monkeypatch):

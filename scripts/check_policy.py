@@ -10,7 +10,7 @@ import time
 import numpy as np
 import torch
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
-from piper_pi05.finetuned import OrangePolicy, ROOT
+from piper_pi05.finetuned import PiperPolicy, ROOT
 
 
 def main():
@@ -18,7 +18,7 @@ def main():
     add_policy_paths(p, dataset=True)
     args = p.parse_args()
     started = time.perf_counter()
-    model = OrangePolicy(**policy_paths(args))
+    model = PiperPolicy(**policy_paths(args))
     loaded = time.perf_counter() - started
     dataset = LeRobotDataset(args.repo_id, root=args.dataset_root.resolve(), video_backend="pyav")
     manifest = json.loads((model.checkpoint / "data_manifest.json").read_text())
@@ -49,10 +49,10 @@ def main():
               "peak_allocated_mib": torch.cuda.max_memory_allocated()/2**20,
               "peak_reserved_mib": torch.cuda.max_memory_reserved()/2**20,
               "samples": summaries, "created_at": datetime.now().astimezone().isoformat()}
-    folder = ROOT/"reports/inference/orange_pick_place"
+    folder = ROOT/"reports/inference/offline"
     folder.mkdir(parents=True, exist_ok=True)
-    np.save(folder/f"step_{args.checkpoint.name}_actions.npy", np.stack(outputs))
-    (folder/f"step_{args.checkpoint.name}.json").write_text(json.dumps(report,indent=2)+"\n")
+    np.save(folder/f"{args.checkpoint.name}_actions.npy", np.stack(outputs))
+    (folder/f"{args.checkpoint.name}.json").write_text(json.dumps(report,indent=2)+"\n")
     print(json.dumps(report,indent=2),flush=True)
 
 

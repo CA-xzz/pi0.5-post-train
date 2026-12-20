@@ -102,9 +102,3 @@ def chinese(text):
     if any('\u4e00' <= c <= '\u9fff' for c in text):
         return text
     return '发生异常或收到设备提示，详细信息请查看终端。'
-
-
-def task_text(task):
-    return {'Pick up the orange and place it in the box': '拿起橙子并放入盒子',
-            'Pick and place': '抓取并放置',
-            'Pick up the block and place it in the box': '拿起积木并放入盒子'}.get(task, task)

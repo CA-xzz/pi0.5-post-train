@@ -43,6 +43,8 @@ def main():
     add_policy_paths(parser, server=True)
     parser.add_argument("--start-pose", type=Path, default=ROOT/"config/start_pose.json")
     args = parser.parse_args()
+    if not args.task.strip():
+        parser.error("--task requires a nonempty task instruction")
     args.rtc = args.rtc_mode != "off"
     trained = args.rtc_mode == "trained"
     try:

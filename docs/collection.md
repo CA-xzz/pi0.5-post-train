@@ -40,8 +40,9 @@ sudo ip link set can0 up
 ## 采集
 
 ```bash
+read -r -p '任务指令：' task
 .venv/bin/python -m piper_pi05.cli collect --input gamepad \
-  --task "Pick up the object and place it in the box" \
+  --task "$task" \
   --dataset-root datasets/piper_joint_absolute
 ```
 

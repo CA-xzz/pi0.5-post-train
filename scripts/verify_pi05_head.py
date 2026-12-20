@@ -36,8 +36,8 @@ def main():
     calls = []
     head.register_forward_pre_hook(lambda module, inputs: calls.append(True))
     results = []
-    prompts = ["Pick up the block and place it in the box",
-               "Move the cup to the left", "Open the gripper"]
+    # Vary token lengths without assuming a specific manipulation task.
+    prompts = ["Test", "Synthetic input", "Synthetic instruction for the vocabulary head comparison"]
     with torch.inference_mode():
         for index, prompt in enumerate(prompts):
             seed = 20261112 + index

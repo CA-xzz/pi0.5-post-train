@@ -5,7 +5,7 @@ os.environ.setdefault('PYGAME_HIDE_SUPPORT_PROMPT', '1')
 import numpy as np
 from .teleop import KeyboardState
 from .control import state_vector
-from .ui_text import chinese, task_text
+from .ui_text import chinese
 
 
 def collection_status(recorder, saving=False, message=''):
@@ -67,7 +67,7 @@ class LocalWindow:
         font_path = next((str(p) for p in (
             Path('/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'),
             Path('/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf')) if p.exists()), None)
-        font_path = font_path or pygame.font.match_font('notosanscjksc,droidsansfallback,wqyzenhei')
+        font_path = font_path or pygame.font.match_font('notosanscjksc,droidsansfallback,wqyzenhei,hiraginosansgb')
         if font_path is None:
             raise RuntimeError('未找到中文字体，请安装 Noto Sans CJK 字体。')
         self.font = pygame.font.Font(font_path, 18)
@@ -183,7 +183,7 @@ class LocalWindow:
         approved = getattr(recorder.writer, 'validated_count', len(getattr(recorder.writer, 'manifest', {}).get('approved_episodes', [])))
         queued = getattr(recorder.writer, 'queued_count', 0)
         batch_size = getattr(recorder, 'batch_size', 1)
-        details = [f'任务：{task_text(task)}', chinese(message),
+        details = [f'任务：{task}', chinese(message),
                    f'计时：{recorder.recording_elapsed_s:.1f} 秒　帧数：{count}　待写入：{queued}/{batch_size} 条　已校验：{approved} 条　控制：{"已接管" if recorder.robot.armed else "已停止"}',
                    '关节角度（度）：' + '　'.join(f'{q:+.1f}' for q in np.rad2deg(state[:6])) + f'　夹爪开度：{robot.opening_m * 1000:.1f} 毫米']
         if getattr(recorder, 'rollout', None):
@@ -237,7 +237,7 @@ def visualize(root, episode_index=0):
                       for n in ('image', 'image2')}
             window.draw(frames, lines=[f'第 {episode_index+1} 条片段　当前帧 {cursor+1}/{len(indices)}　空格播放／暂停，方向键逐帧查看',
                                       '实测状态：' + np.array2string(item['observation.state'].numpy(), precision=3),
-                                      '控制目标：' + np.array2string(item['action'].numpy(), precision=3), '任务：' + task_text(item['task'])])
+                                      '控制目标：' + np.array2string(item['action'].numpy(), precision=3), '任务：' + item['task']])
             if playing and time.monotonic() >= deadline:
                 cursor = (cursor + 1) % len(indices)
                 deadline = time.monotonic() + 1 / metadata['config']['fps']

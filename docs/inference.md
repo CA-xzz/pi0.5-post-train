@@ -12,12 +12,15 @@ bash scripts/setup_inference.sh
 
 ## 本地部署
 
+采集和推理时使用相同的任务指令。
+
 ```bash
+read -r -p '任务指令：' task
 bash run_policy.sh \
   --checkpoint outputs/pi05_piper/checkpoints/step_000500 \
   --base-dir assets/pi05_base \
   --config config/keyboard.yaml \
-  --task "Pick up the object and place it in the box" \
+  --task "$task" \
   --rtc --rtc-refiner-steps 49 --rtc-blend-steps 20 \
   --backend cuda-graph-simplified
 ```
@@ -43,12 +46,13 @@ bash run_policy.sh \
 ```bash
 ckpt=outputs/pi05_piper_rtc/checkpoints/step_001000
 # 离线检查
-bash scripts/policy_python.sh scripts/check_orange_rtc.py \
+bash scripts/policy_python.sh scripts/check_rtc.py \
   --checkpoint "$ckpt" --rtc-mode trained --delay 4 --backend eager \
   --dataset-root datasets/piper_joint_absolute
 
 # 设备预览
-bash run_policy.sh --checkpoint "$ckpt" --task "Open the drawer" --rtc-mode trained
+read -r -p '任务指令：' task
+bash run_policy.sh --checkpoint "$ckpt" --task "$task" --rtc-mode trained
 ```
 
 离线检查会核对前缀是否逐步保持一致，并比较相同噪声下后续动作的变化。可分别测试延迟 0、4 和训练上限。下文的性能测量和图重放检查也可加 `--rtc-mode trained`，使用同一新检查点并为其创建独立的输入文件和报告。简化后端会额外缓存干净动作对应的时间条件。
@@ -56,35 +60,37 @@ bash run_policy.sh --checkpoint "$ckpt" --task "Open the drawer" --rtc-mode trai
 ## 离线检查
 
 ```bash
-bash scripts/orange_python.sh scripts/check_orange_policy.py \
+bash scripts/policy_python.sh scripts/check_policy.py \
   --checkpoint outputs/pi05_piper/checkpoints/step_000500 \
   --dataset-root datasets/piper_joint_absolute
 
-bash scripts/orange_python.sh scripts/check_orange_rtc.py \
+bash scripts/policy_python.sh scripts/check_rtc.py \
   --checkpoint outputs/pi05_piper/checkpoints/step_000500 \
   --dataset-root datasets/piper_joint_absolute --rtc-blend-steps 20
 ```
 
-这些入口读取检查点中记录的验证轨迹，不连接机械臂。数据需与检查点的数据索引对应，RTC 检查需要至少一条超过 5 帧的验证轨迹。结果保存在本地 `reports/`。
+这些入口读取检查点中记录的验证轨迹，不连接机械臂。数据需与检查点的数据索引对应，RTC 检查需要至少一条超过 5 帧的验证轨迹。结果保存在本地 `reports/inference/offline/`。
+
+基础模型测速脚本 `scripts/benchmark_pi05.py` 使用合成图像，通过 `--prompt` 指定任务指令。微调模型的离线检查和 RTC 性能测量直接读取验证集中的任务指令。
 
 ## 加速测量
 
 先用 Eager 生成输入文件，再让三个后端读取相同观测、前缀和随机种子：
 
 ```bash
-bash scripts/orange_python.sh scripts/benchmark_orange_rtc_acceleration.py \
+bash scripts/policy_python.sh scripts/benchmark_rtc_acceleration.py \
   --checkpoint outputs/pi05_piper/checkpoints/step_000500 \
   --dataset-root datasets/piper_joint_absolute \
   --backend eager --bundle reports/acceleration/inputs.pt \
   --output reports/acceleration/eager.json --profile
 
-bash scripts/orange_python.sh scripts/benchmark_orange_rtc_acceleration.py \
+bash scripts/policy_python.sh scripts/benchmark_rtc_acceleration.py \
   --checkpoint outputs/pi05_piper/checkpoints/step_000500 \
   --backend cuda-graph --bundle reports/acceleration/inputs.pt \
   --output reports/acceleration/graph.json \
   --compare reports/acceleration/eager.json --profile
 
-bash scripts/orange_python.sh scripts/benchmark_orange_rtc_acceleration.py \
+bash scripts/policy_python.sh scripts/benchmark_rtc_acceleration.py \
   --checkpoint outputs/pi05_piper/checkpoints/step_000500 \
   --backend cuda-graph-simplified --bundle reports/acceleration/inputs.pt \
   --output reports/acceleration/simplified.json \
@@ -98,12 +104,12 @@ bash scripts/orange_python.sh scripts/benchmark_orange_rtc_acceleration.py \
 完整模型图重放检查与单元测试：
 
 ```bash
-bash scripts/orange_python.sh scripts/check_orange_cuda_graph.py \
+bash scripts/policy_python.sh scripts/check_cuda_graph.py \
   --checkpoint outputs/pi05_piper/checkpoints/step_000500 \
   --bundle reports/acceleration/inputs.pt --output reports/acceleration/equivalence.json
 
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
-  bash scripts/orange_python.sh -m pytest -q
+  bash scripts/policy_python.sh -m pytest -q
 ```
 
 完整测试需要 IK 接口与 CUDA。模型级测量需要自行准备权重和验证数据；单元测试使用合成输入。

@@ -197,10 +197,12 @@ def main():
     parser.add_argument("--steps", type=int, default=10)
     parser.add_argument("--warmup", type=int, default=5)
     parser.add_argument("--iterations", type=int, default=30)
-    parser.add_argument("--prompt", default="Pick up the block and place it in the box")
+    parser.add_argument("--prompt", required=True, help="Task instruction for the benchmark")
     parser.add_argument("--drop-unused-expert-head", action="store_true",
                         help="Remove the unused expert vocabulary output head after verifying all checkpoint tensors")
     args = parser.parse_args()
+    if not args.prompt.strip():
+        parser.error("--prompt requires a nonempty task instruction")
     if args.iterations < 1 or args.warmup < 0 or args.steps < 1:
         parser.error("Invalid iteration count")
     args.output.parent.mkdir(parents=True, exist_ok=True)

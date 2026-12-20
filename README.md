@@ -40,8 +40,9 @@ bash scripts/setup_inference.sh  # 推理环境 .venv-inference
 .venv/bin/python -m piper_pi05.cli save-start
 
 # Xbox 采集；A 开始或结束，X 确认成功，Start 提交当前批次
+read -r -p '任务指令：' task
 .venv/bin/python -m piper_pi05.cli collect --input gamepad \
-  --task "Pick up the object and place it in the box" \
+  --task "$task" \
   --dataset-root datasets/piper_joint_absolute
 
 # 校验、回放与训练数据检查
@@ -185,14 +186,15 @@ bash run_policy.sh --policy-server "$server" --task "$task"
 
 ```bash
 # 本地观测预览与策略推理
+read -r -p '任务指令：' task
 bash run_policy.sh \
   --checkpoint outputs/pi05_piper/checkpoints/step_000500 \
-  --task "Open the drawer" --base-dir assets/pi05_base --rtc
+  --task "$task" --base-dir assets/pi05_base --rtc
 
 # RTC + CUDA Graph + 计算简化；加 --execute 后，在窗口按 E 使能
 bash run_policy.sh \
   --checkpoint outputs/pi05_piper/checkpoints/step_000500 \
-  --task "Open the drawer" --base-dir assets/pi05_base --rtc \
+  --task "$task" --base-dir assets/pi05_base --rtc \
   --rtc-refiner-steps 49 --rtc-blend-steps 20 \
   --backend cuda-graph-simplified --execute
 ```

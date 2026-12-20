@@ -113,9 +113,6 @@ class PiperPolicy:
         return actions, raw, time.perf_counter() - started
 
 
-OrangePolicy = PiperPolicy  # Historical benchmark and deployment entry points.
-
-
 def make_observation(state, frames, task):
     return {"observation.state": torch.as_tensor(np.asarray(state).copy(), dtype=torch.float32),
             "task": task, **{

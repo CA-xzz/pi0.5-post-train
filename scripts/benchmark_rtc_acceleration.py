@@ -13,7 +13,7 @@ import traceback
 
 import numpy as np
 import torch
-from piper_pi05.finetuned import OrangePolicy, ROOT
+from piper_pi05.finetuned import PiperPolicy, ROOT
 
 
 def memory():
@@ -130,7 +130,7 @@ def main():
         report["gpu_before"] = gpu_snapshot()
         torch.set_num_threads(4)
         started = time.perf_counter()
-        model = OrangePolicy(**policy_paths(args), rtc_mode=args.rtc_mode, backend=args.backend,
+        model = PiperPolicy(**policy_paths(args), rtc_mode=args.rtc_mode, backend=args.backend,
                              rtc_blend_steps=args.rtc_blend_steps)
         if args.profile:
             profiler = getattr(model, "graph_predictor", None)

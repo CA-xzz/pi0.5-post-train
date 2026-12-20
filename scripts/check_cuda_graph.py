@@ -10,7 +10,7 @@ import traceback
 
 import numpy as np
 import torch
-from piper_pi05.finetuned import OrangePolicy
+from piper_pi05.finetuned import PiperPolicy
 
 
 def main():
@@ -28,7 +28,7 @@ def main():
     try:
         bundle = torch.load(args.bundle, map_location="cpu", weights_only=True)
         cases = bundle["cases"]
-        model = OrangePolicy(**policy_paths(args), rtc_mode=args.rtc_mode, backend="cuda-graph")
+        model = PiperPolicy(**policy_paths(args), rtc_mode=args.rtc_mode, backend="cuda-graph")
         from pi05_train.data import sha256
         if bundle["checkpoint_sha256"] != sha256(model.checkpoint / "trainable.safetensors"):
             raise ValueError("Bundle checkpoint mismatch")
