@@ -69,3 +69,13 @@ def test_invalid_result_rejected(bad):
     queue = RTCActionTimeline()
     with pytest.raises(HardwareError, match="Invalid"):
         queue.merge(bad, chunk(), queue.request(0.), .3)
+
+
+def test_late_trained_result_leaves_queue_unchanged():
+    queue = RTCActionTimeline(fps=10)
+    actions = np.zeros((50, 7))
+    queue.merge(actions, actions, queue.request(0.), 0.)
+    request = queue.request(.15)
+    with pytest.raises(HardwareError, match="trained delay"):
+        queue.merge(actions + 1, actions + 1, request, .41, max_delay=2)
+    np.testing.assert_array_equal(queue.target(.41), actions[4])

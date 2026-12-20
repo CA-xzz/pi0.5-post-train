@@ -16,6 +16,13 @@ def path(value):
     return p if p.is_absolute() else ROOT / p
 
 
+def rtc_max_delay(model):
+    value = model.get("rtc_training_max_delay", 0)
+    if type(value) is not int or not 0 <= value < model["chunk_size"]:
+        raise ValueError("rtc_training_max_delay must be an integer in [0, chunk_size)")
+    return value
+
+
 def load_config(filename):
     config = json.loads(Path(filename).read_text())
     if config["schema_version"] != 1:
@@ -25,6 +32,12 @@ def load_config(filename):
         raise ValueError("Expected absolute joint actions and a positive integer dataset FPS")
     if d["split"] not in {"holdout", "all"}:
         raise ValueError("split must be holdout or all")
+    rtc_max_delay(m)
+    if "initial_checkpoint" in t:
+        if not isinstance(t["initial_checkpoint"], str) or not t["initial_checkpoint"].strip():
+            raise ValueError("train.initial_checkpoint must name a checkpoint directory")
+        if "recap" in config:
+            raise ValueError("Use only recap.initial_checkpoint for RECAP")
     if not 1 <= m["n_action_steps"] <= m["chunk_size"]:
         raise ValueError("Invalid action horizon")
     for key in ["steps", "batch_size", "gradient_accumulation_steps", "save_every", "validate_every", "log_every"]:

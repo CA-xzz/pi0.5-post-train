@@ -40,3 +40,17 @@ def test_incomplete_checkpoint_is_rejected(tmp_path):
     from piper_pi05.finetuned import OrangePolicy
     with pytest.raises(ValueError, match="COMPLETE"):
         OrangePolicy(tmp_path / "unfinished")
+
+
+def test_trained_mode_rejects_legacy_weights(tmp_path, monkeypatch):
+    from piper_pi05 import finetuned
+    (tmp_path / "COMPLETE").touch()
+    policy = SimpleNamespace(config=SimpleNamespace(chunk_size=50))
+    monkeypatch.setattr(finetuned, "load_for_inference", lambda *a, **kw: (policy, None, None))
+    monkeypatch.setattr(finetuned.torch, "set_num_threads", lambda _: None)
+    monkeypatch.setattr(finetuned.torch.cuda, "synchronize", lambda: None)
+    with pytest.raises(ValueError, match="rtc_training_max_delay"):
+        finetuned.PiperPolicy(tmp_path, rtc_mode="trained")
+    policy.rtc_training_max_delay = 3
+    trained = finetuned.PiperPolicy(tmp_path, rtc_mode="trained")
+    assert trained.max_delay == 3 and trained.trained and trained.rtc

@@ -58,7 +58,7 @@ class RTCActionTimeline:
         self._check(now)
         return len(self.actions) - self._index(now) <= self.refiner_steps
 
-    def merge(self, actions, normalized, request, now):
+    def merge(self, actions, normalized, request, now, *, max_delay=None):
         if request.generation != self.generation:
             return None  # A stop/re-enable invalidated this in-flight prediction.
         actions, normalized = np.asarray(actions), np.asarray(normalized)
@@ -69,6 +69,8 @@ class RTCActionTimeline:
         skipped = max(0, math.floor((now - origin) * self.fps + 1e-8))
         if skipped >= self.max_age * self.fps:
             raise HardwareError("RTC result arrived beyond its execution horizon")
+        if max_delay is not None and skipped > max_delay:
+            raise HardwareError("RTC result arrived beyond the trained delay range")
         self.actions, self.normalized = actions.copy(), normalized.copy()
         self.origin, self.updated = origin, now
         return skipped

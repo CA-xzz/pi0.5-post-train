@@ -20,7 +20,7 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.utils.data import DataLoader, Subset
 
 from .data import load_config, path, prepare_data, StepBatchSampler
-from .model import build_policy, flow_loss, load_trainable_weights, make_processors, parameter_group
+from .model import build_policy, flow_loss, initialize_weights, load_trainable_weights, make_processors, parameter_group
 from .train import lr_multiplier, save_checkpoint
 
 
@@ -130,6 +130,8 @@ def main():
     if checkpoint and json.loads((checkpoint / "data_manifest.json").read_text()) != manifest:
         raise ValueError("Resume dataset or normalization changed")
     policy, groups, report = build_policy(config, device)
+    if not checkpoint and "initial_checkpoint" in t:
+        initialize_weights(policy, config, t["initial_checkpoint"])
     optimizer = torch.optim.AdamW([
         {"params": groups[g], "lr": lr, "base_lr": lr, "name": g}
         for g, lr in [("vlm_lora", t["vlm_lora_lr"]), ("expert", t["expert_lr"])]

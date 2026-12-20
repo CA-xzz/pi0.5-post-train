@@ -18,15 +18,17 @@ def main():
     p.add_argument("--bundle", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
     add_policy_paths(p, dataset=False)
+    p.add_argument("--rtc-mode", choices=("guided", "trained"), default="guided")
     args = p.parse_args()
     if args.output.exists():
         p.error("Report already exists")
     report = {"status": "RUNNING", "checkpoint": args.checkpoint.name, "robot_connected": False, "motion_commands": 0,
               "created_at": datetime.now().astimezone().isoformat(), "cases": []}
+    report["rtc_mode"] = args.rtc_mode
     try:
         bundle = torch.load(args.bundle, map_location="cpu", weights_only=True)
         cases = bundle["cases"]
-        model = OrangePolicy(**policy_paths(args), rtc=True, backend="cuda-graph")
+        model = OrangePolicy(**policy_paths(args), rtc_mode=args.rtc_mode, backend="cuda-graph")
         from pi05_train.data import sha256
         if bundle["checkpoint_sha256"] != sha256(model.checkpoint / "trainable.safetensors"):
             raise ValueError("Bundle checkpoint mismatch")
@@ -41,6 +43,8 @@ def main():
                     observation["task"] = "Use an alternative task instruction"
                     observation["observation.state"] = observation["observation.state"].clone() + 0.01
                 prefix = None if length is None else case["prefix"][:length].numpy().copy()
+                if model.trained and prefix is not None:
+                    delay = min(model.max_delay if i == 5 else delay, model.max_delay, len(prefix))
                 seed = 8000 + i
                 torch.manual_seed(seed)
                 model.graph_predictor = None

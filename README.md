@@ -73,6 +73,10 @@ CUDA_VISIBLE_DEVICES=0,1,2,3 bash scripts/train_ddp.sh \
 
 去掉 `--execute` 可查看配置。训练步数、保存间隔和数据划分均由配置控制；恢复训练使用 `--resume 检查点目录`。数据过滤、归一化、DDP 与检查点格式见[训练说明](docs/training.md)。
 
+## 训练时 RTC
+
+π0.5 可以在微调时学习如何续接已确定的动作。单卡使用 [train_rtc.json](configs/train_rtc.json)，四卡使用 [train_ddp_rtc.json](configs/train_ddp_rtc.json)。部署时选择 `--rtc-mode trained`，每轮去噪固定已有动作前缀，省去推理引导的反向传播。原有 `--rtc` 仍启用 guided 模式。详见[训练与权重初始化](docs/training.md#训练时-rtc)和[离线检查](docs/inference.md#训练时-rtc)。
+
 ## RECAP 后训练
 
 本项目使用 RLinf 的四个训练入口计算回报、拟合价值模型、标注优势和微调策略。价值模型由 SigLIP2、Gemma 3 和一个预测 201 档回报的网络组成。部署使用同一版本 RLinf 的 OpenPI CFG 采样器。Piper 负责真机采集、人工接管和动作下发。每条轨迹的任务取自采集时的 `--task`，同一轮可以训练多个任务。[RLinf 源码版本](https://github.com/RLinf/RLinf/tree/7a150695fb9a8b7750a316a408c0c9c7f76f8d47/examples/offline_rl) · [上游方法说明](https://rlinf.readthedocs.io/en/latest/rst_source/examples/embodied/recap.html)

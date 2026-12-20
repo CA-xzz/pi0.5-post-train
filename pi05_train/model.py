@@ -21,7 +21,7 @@ from lerobot.processor import (
 from lerobot.processor.converters import policy_action_to_transition, transition_to_policy_action
 from lerobot.utils.constants import OBS_LANGUAGE_ATTENTION_MASK, OBS_LANGUAGE_TOKENS
 
-from .data import path, sha256
+from .data import path, rtc_max_delay, sha256
 
 
 def parameter_group(name):
@@ -87,6 +87,10 @@ def build_policy(config, device="cuda"):
         raise ValueError("Base weight SHA256 mismatch")
     policy = PI05Policy(make_policy_config(config))
     load_base(policy, str(weights))
+    policy.rtc_training_max_delay = rtc_max_delay(config["model"])
+    if policy.rtc_training_max_delay:
+        from .trained_rtc import enable_action_times
+        enable_action_times(policy.model)
     language = policy.model.paligemma_with_expert.paligemma.language_model
     lora = config["lora"]
     targets = [name for name, module in language.named_modules()
@@ -151,12 +155,19 @@ def make_processors(config, stats, device):
 
 
 def flow_loss(policy, batch):
-    """Official PI05 flow objective, with episode-end padding excluded."""
+    """Supervise valid, uncommitted seven-dimensional actions."""
     images, image_masks = policy._preprocess_images(batch)
-    losses = policy.model.forward(images, image_masks, batch[OBS_LANGUAGE_TOKENS],
-                                  batch[OBS_LANGUAGE_ATTENTION_MASK], policy.prepare_action(batch))
-    losses = losses[:, :, :7].float()
+    inputs = (images, image_masks, batch[OBS_LANGUAGE_TOKENS],
+              batch[OBS_LANGUAGE_ATTENTION_MASK], policy.prepare_action(batch))
     valid = ~batch["action_is_pad"].bool()
+    if getattr(policy, "rtc_training_max_delay", 0):
+        from .trained_rtc import conditioned_losses, sample_prefix
+        prefix = sample_prefix(valid, policy.rtc_training_max_delay)
+        losses = conditioned_losses(policy.model, *inputs, prefix)
+        valid = valid & ~prefix
+    else:
+        losses = policy.model.forward(*inputs)
+    losses = losses[:, :, :7].float()
     per_frame = losses.mean(-1)
     count = valid.sum()
     if count.item() == 0:
@@ -173,6 +184,22 @@ def load_trainable_weights(policy, checkpoint):
     result = policy.load_state_dict(weights, strict=False)
     if result.unexpected_keys or set(result.missing_keys) & wanted:
         raise ValueError("Trainable checkpoint load failed")
+
+
+def initialize_weights(policy, config, checkpoint):
+    """Start a new round with policy weights only. The optimizer starts at step zero."""
+    checkpoint = path(checkpoint)
+    source = json.loads((checkpoint / "experiment.json").read_text())
+    for section, keys in (("model", ("weights_sha256", "max_action_dim", "max_state_dim", "chunk_size")),
+                          ("dataset", ("image_keys", "action_representation", "fps"))):
+        for key in keys:
+            if source[section][key] != config[section][key]:
+                raise ValueError(f"Incompatible initial checkpoint: {section}.{key}")
+    if source["lora"] != config["lora"]:
+        raise ValueError("Incompatible LoRA configuration in the initial checkpoint")
+    if sha256(checkpoint / "tokenizer.model") != sha256(path(config["model"]["tokenizer_file"])):
+        raise ValueError("Incompatible tokenizer in the initial checkpoint")
+    load_trainable_weights(policy, checkpoint)
 
 
 class UnusedExpertHead(torch.nn.Module):

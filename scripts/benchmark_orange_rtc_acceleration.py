@@ -39,7 +39,7 @@ def gpu_snapshot():
 
 class EagerActionProfiler:
     """Time the original denoising loop after language prefill, without syncing it."""
-    def __init__(self, policy):
+    def __init__(self, policy, trained=False):
         self.start = torch.cuda.Event(enable_timing=True)
         self.end = torch.cuda.Event(enable_timing=True)
         model = policy.model
@@ -51,6 +51,8 @@ class EagerActionProfiler:
             embeddings = kwargs.get("inputs_embeds")
             if embeddings is not None and embeddings[0] is not None and embeddings[1] is None:
                 self.start.record()
+            elif trained and embeddings is not None and embeddings[0] is None:
+                self.end.record()
             return result
 
         def sample(*args, **kwargs):
@@ -83,7 +85,8 @@ def build_cases(model, args):
             sample = dataset[start + offset]
             observation = {k: v for k, v in sample.items() if k.startswith("observation.") or k == "task"}
             cases.append({"index": start + offset, "observation": observation,
-                          "prefix": torch.from_numpy(raw[5:].copy()), "delay": 4})
+                          "prefix": torch.from_numpy(raw[5:].copy()),
+                          "delay": min(4, model.max_delay) if getattr(model, "trained", False) else 4})
     if not cases:
         raise ValueError("Benchmark requires held-out episodes with at least six frames")
     from pi05_train.data import sha256
@@ -102,6 +105,7 @@ def main():
     p.add_argument("--rtc-blend-steps", type=int, default=10,
                    help="Prefix guidance steps; default 10 preserves the historical acceleration benchmark")
     add_policy_paths(p, dataset=True)
+    p.add_argument("--rtc-mode", choices=("guided", "trained"), default="guided")
     args = p.parse_args()
     if args.iterations < 6 or args.warmup < 1:
         p.error("Use at least 6 iterations and 1 warmup")
@@ -126,15 +130,18 @@ def main():
         report["gpu_before"] = gpu_snapshot()
         torch.set_num_threads(4)
         started = time.perf_counter()
-        model = OrangePolicy(**policy_paths(args), rtc=True, backend=args.backend,
+        model = OrangePolicy(**policy_paths(args), rtc_mode=args.rtc_mode, backend=args.backend,
                              rtc_blend_steps=args.rtc_blend_steps)
         if args.profile:
             profiler = getattr(model, "graph_predictor", None)
             if profiler is None:
-                profiler = EagerActionProfiler(model.policy)
+                profiler = EagerActionProfiler(model.policy, trained=args.rtc_mode == "trained")
             else:
                 profiler.profile = True
             report["stage_timing_scope"] = "CUDA events from completion of language prefill through final denoising update; includes RTC and GPU dispatch gaps"
+            if args.rtc_mode == "trained" and args.backend == "eager":
+                report["stage_timing_scope"] = "Language prefill completion through final expert forward, excluding final action projection and update"
+        report["rtc_mode"] = args.rtc_mode
         report["load_seconds"] = time.perf_counter() - started
         if not args.bundle.exists():
             if args.backend != "eager":
@@ -146,14 +153,16 @@ def main():
         if bundle["checkpoint_sha256"] != sha256(model.checkpoint / "trainable.safetensors"):
             raise ValueError("Bundle checkpoint mismatch")
         cases = bundle["cases"]
-        if any(c["prefix"] is not None and c["delay"] >= args.rtc_blend_steps for c in cases):
+        if args.rtc_mode == "guided" and any(
+                c["prefix"] is not None and c["delay"] >= args.rtc_blend_steps for c in cases):
             raise ValueError("Recorded inference delay must be smaller than blend steps")
         report["bundle_sha256"] = hashlib.sha256(args.bundle.read_bytes()).hexdigest()
         report["indices"] = [c["index"] for c in cases]
         report["config"] = {"num_inference_steps": model.policy.config.num_inference_steps,
                             "chunk_size": model.policy.config.chunk_size,
                             "image_keys": list(model.policy.config.image_features),
-                            "rtc": vars(model.policy.config.rtc_config)}
+                            "rtc": ({"mode": "trained", "max_delay": model.max_delay}
+                                    if args.rtc_mode == "trained" else vars(model.policy.config.rtc_config))}
 
         def predict(i, *, case=None):
             case = cases[i % len(cases)] if case is None else case
@@ -176,7 +185,10 @@ def main():
             outputs.append(actions.copy())
             normalized.append(raw.copy())
             if args.profile:
-                stages.append(profiler.stage_times_ms())
+                if args.rtc_mode == "trained" and args.backend != "eager":
+                    stages.append(profiler.stage_times_ms(guided=False))
+                else:
+                    stages.append(profiler.stage_times_ms())
             if (i + 1) % 10 == 0:
                 print(json.dumps({"backend": args.backend, "iteration": i + 1, "ms": times[-1]}), flush=True)
         report["latency_ms"] = stats(times)

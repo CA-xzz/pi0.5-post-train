@@ -20,7 +20,7 @@ def main():
     from torch.utils.data import default_collate
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
     from transformers.models.siglip import check
-    from pi05_train.model import build_policy, make_processors
+    from pi05_train.model import build_policy, initialize_weights, make_processors
 
     report = {"versions": {n: importlib.metadata.version(n) for n in [
         "torch", "torchvision", "transformers", "lerobot", "peft", "datasets", "av"
@@ -47,7 +47,7 @@ def main():
     report.update(train_frames=len(train), validation_sample_frames=len(val),
                   dataset_sha256=manifest["dataset_sha256"])
     dataset = LeRobotDataset(cfg["dataset"]["repo_id"], root=path(cfg["dataset"]["root"]),
-                            delta_timestamps={"action": [i / 10 for i in range(cfg["model"]["chunk_size"])]},
+                            delta_timestamps={"action": [i / cfg["dataset"]["fps"] for i in range(cfg["model"]["chunk_size"])]},
                             video_backend="pyav")
     pre, post = make_processors(cfg, manifest["stats"], "cuda:0")
     samples = [dataset[train[0]], dataset[train[1]]]
@@ -62,6 +62,8 @@ def main():
     report["processed_shapes"] = {k: list(v.shape) for k, v in processed.items() if isinstance(v, torch.Tensor)}
     if args.load_model:
         policy, groups, parameters = build_policy(cfg, "cuda:0")
+        if "initial_checkpoint" in cfg["train"]:
+            initialize_weights(policy, cfg, cfg["train"]["initial_checkpoint"])
         report["parameter_groups"] = parameters["group_numel"]
         report["adapter_module_count"] = len(parameters["vlm_adapter_modules"])
         report["model_loaded"] = True

@@ -85,7 +85,7 @@ def main():
     import torch
     from torch.utils.data import DataLoader, Subset
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
-    from .model import build_policy, flow_loss, load_trainable_weights, make_processors, parameter_group
+    from .model import build_policy, flow_loss, initialize_weights, load_trainable_weights, make_processors, parameter_group
 
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise RuntimeError("A CUDA GPU with BF16 support is required")
@@ -116,6 +116,8 @@ def main():
             raise ValueError("Data, split or normalization changed since checkpoint")
     # No random model fallback; this completes before allocating an output directory.
     policy, groups, report = build_policy(config, "cuda:0")
+    if not args.resume and "initial_checkpoint" in t:
+        initialize_weights(policy, config, t["initial_checkpoint"])
     pre, _ = make_processors(config, manifest["stats"], "cuda:0")
     optimizer = torch.optim.AdamW([
         {"params": groups["vlm_lora"], "lr": t["vlm_lora_lr"], "name": "vlm_lora", "base_lr": t["vlm_lora_lr"]},

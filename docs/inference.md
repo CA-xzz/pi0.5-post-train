@@ -34,6 +34,25 @@ bash run_policy.sh \
 
 默认阈值为 49，前缀引导为 20 步。关闭 `--rtc` 使用普通动作段执行。上游 RTC 算法由固定版本的 LeRobot 提供，仓库包含动作时间轴、异步调度和 CUDA Graph 的前缀缓冲实现。
 
+## 训练时 RTC
+
+`--rtc-mode off` 为默认模式。`--rtc` 等价于 `--rtc-mode guided`，可使用原有检查点。`--rtc-mode trained` 要求检查点记录正数 `rtc_training_max_delay`。第一段从噪声生成，后续每次去噪都固定上一段尚未执行的前 d 步，只生成其余动作。d 随实测延迟更新，上限为训练配置值。`--rtc-blend-steps` 只用于 guided 模式。重规划阈值 `--rtc-refiner-steps` 应至少覆盖最大训练延迟。若结果到达时已过去的步数超过训练范围，控制程序会停止并保留原有超时检查。
+
+单卡示例使用下列命令。四卡训练结果位于 `outputs/pi05_piper_ddp_rtc/checkpoints/`。
+
+```bash
+ckpt=outputs/pi05_piper_rtc/checkpoints/step_001000
+# 离线检查
+bash scripts/policy_python.sh scripts/check_orange_rtc.py \
+  --checkpoint "$ckpt" --rtc-mode trained --delay 4 --backend eager \
+  --dataset-root datasets/piper_joint_absolute
+
+# 设备预览
+bash run_policy.sh --checkpoint "$ckpt" --task "Open the drawer" --rtc-mode trained
+```
+
+离线检查会核对前缀是否逐步保持一致，并比较相同噪声下后续动作的变化。可分别测试延迟 0、4 和训练上限。下文的性能测量和图重放检查也可加 `--rtc-mode trained`，使用同一新检查点并为其创建独立的输入文件和报告。简化后端会额外缓存干净动作对应的时间条件。
+
 ## 离线检查
 
 ```bash

@@ -25,13 +25,16 @@ class _BufferedRTCProcessor(RTCProcessor):
 
 
 class CudaGraphActionPredictor:
-    def __init__(self, policy, warmup=3, simplify=False):
+    def __init__(self, policy, warmup=3, simplify=False, trained=False):
         if warmup < 1:
             raise ValueError("Graph warmup must be positive")
         if policy.training or any(p.requires_grad for p in policy.parameters()):
             raise ValueError("CUDA graph requires an eval, frozen inference policy")
         rtc = getattr(policy.config, "rtc_config", None)
         self.rtc = rtc is not None and rtc.enabled
+        self.trained = trained
+        if trained and (self.rtc or not getattr(policy, "rtc_training_max_delay", 0)):
+            raise ValueError("Trained RTC requires an RTC-trained policy without guided RTC")
         if self.rtc and rtc.debug:
             raise ValueError("Disable RTC debug tracking for CUDA Graph")
         self.policy = policy
@@ -55,7 +58,11 @@ class CudaGraphActionPredictor:
         if not any(key in tensors for key in self.policy.config.image_features):
             raise ValueError("Missing all image inputs")
         tensors["__noise"] = noise
-        if self.rtc:
+        if self.trained:
+            from pi05_train.trained_rtc import prefix_inputs
+            tensors["__rtc_prefix"], tensors["__rtc_mask"] = prefix_inputs(
+                noise, prefix, delay, self.policy.rtc_training_max_delay)
+        elif self.rtc:
             if noise.shape[0] != 1:
                 raise ValueError("RTC graph supports batch size 1")
             padded = torch.zeros_like(noise[0])
@@ -97,10 +104,16 @@ class CudaGraphActionPredictor:
         self.times = [1.0 + i * self.dt for i in range(model.config.num_inference_steps)]
         self.time_tensors = [torch.tensor(t, dtype=torch.float32, device=noise.device).expand(noise.shape[0])
                              for t in self.times]
-        self.time_conditions = []
-        for timestep in self.time_tensors:
-            _, self.suffix_pad, self.suffix_att, condition = model.embed_suffix(noise, timestep)
-            self.time_conditions.append(condition)
+        if self.trained:
+            # Include t=0 in the cache. The prefix mask changes on each replay.
+            from pi05_train.trained_rtc import time_embeddings
+            times = noise.new_tensor([*self.times, 0.0])
+            self.time_conditions = time_embeddings(model, times).split(1)
+        else:
+            self.time_conditions = []
+            for timestep in self.time_tensors:
+                _, self.suffix_pad, self.suffix_att, condition = model.embed_suffix(noise, timestep)
+                self.time_conditions.append(condition)
         if self.simplify:
             from .graph_simplify import prepare_constants
             max_position = (len(self.policy.config.image_features) * 256
@@ -137,6 +150,12 @@ class CudaGraphActionPredictor:
             past_key_values=None, inputs_embeds=[prefix, None], use_cache=True)
         self._mark(2)
         x = self.static["__noise"]
+        if self.trained:
+            from pi05_train.trained_rtc import denoise
+            output = denoise(model, prefix_pad, cache, x, self.static["__rtc_prefix"],
+                             self.static["__rtc_mask"], self.time_conditions)
+            self._mark(3)
+            return output
         for self.step, (time_value, timestep) in enumerate(zip(self.times, self.time_tensors)):
             def denoise(value):
                 return model.denoise_step(prefix_pad, cache, value, timestep)
@@ -176,7 +195,8 @@ class CudaGraphActionPredictor:
         try:
             if pi05:
                 self._prepare_pi05()
-                self.policy.model.embed_suffix = self._graph_suffix
+                if not self.trained:
+                    self.policy.model.embed_suffix = self._graph_suffix
             if self.rtc:
                 self.policy.model.rtc_processor = _BufferedRTCProcessor(original_rtc, self.static["__rtc_weights"])
             self.stream.wait_stream(current)
@@ -200,7 +220,7 @@ class CudaGraphActionPredictor:
             self.graph = graph
             torch.cuda.synchronize(self.device)
         finally:
-            if pi05:
+            if pi05 and not self.trained:
                 self.policy.model.embed_suffix = original_suffix
             if self.rtc:
                 self.policy.model.rtc_processor = original_rtc

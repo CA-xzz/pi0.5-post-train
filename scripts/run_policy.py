@@ -29,17 +29,22 @@ def main():
     parser.add_argument("--config", type=Path, default=ROOT/"config/keyboard.yaml")
     parser.add_argument("--task", required=True)
     parser.add_argument("--execute", action="store_true")
-    parser.add_argument("--rtc", action="store_true", help="Asynchronous real-time chunking with prefix guidance")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--rtc", dest="rtc_mode", action="store_const", const="guided", help="Alias for --rtc-mode guided")
+    modes.add_argument("--rtc-mode", choices=("off", "guided", "trained"))
+    parser.set_defaults(rtc_mode="off")
     parser.add_argument("--rtc-refiner-steps", type=int, default=DEFAULT_REFINER_STEPS,
                         help="Request the next chunk when remaining actions reach this threshold (1-49)")
     parser.add_argument("--rtc-blend-steps", type=int, default=DEFAULT_BLEND_STEPS,
-                        help="Number of leading actions guided towards the previous chunk (1-50)")
+                        help="Guided mode only: number of leading actions guided towards the previous chunk (1-50)")
     parser.add_argument("--backend", choices=("eager", "cuda-graph", "cuda-graph-simplified"), default="eager")
     parser.add_argument("--headless", action="store_true", help="Read-only preview without a window")
     parser.add_argument("--seconds", type=float, default=60., help="Maximum session duration")
     add_policy_paths(parser, server=True)
     parser.add_argument("--start-pose", type=Path, default=ROOT/"config/start_pose.json")
     args = parser.parse_args()
+    args.rtc = args.rtc_mode != "off"
+    trained = args.rtc_mode == "trained"
     try:
         validate_rtc_settings(args.rtc_refiner_steps, args.rtc_blend_steps)
     except ValueError as error:
@@ -60,8 +65,10 @@ def main():
         model = RLinfClient(args.policy_server, fps)
     else:
         from piper_pi05.finetuned import PiperPolicy, make_observation
-        model = PiperPolicy(**policy_paths(args), rtc=args.rtc, backend=args.backend,
+        model = PiperPolicy(**policy_paths(args), rtc_mode=args.rtc_mode, backend=args.backend,
                             rtc_blend_steps=args.rtc_blend_steps, expected_fps=fps)
+    if trained and args.rtc_refiner_steps < model.max_delay:
+        parser.error("RTC refiner must cover the maximum trained delay")
     robot = PiperRobot(config["robot"])
     cameras = CameraManager(config["cameras"], config["camera_output_size"], config["sync"])
     jog = JointJog(config["teleop"])
@@ -73,12 +80,14 @@ def main():
     stamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S")
     logpath = logdir/f"live_{model.checkpoint.name}_{stamp}.jsonl"
     summary = {"checkpoint":str(model.checkpoint), "backend":args.backend, "mode":"local_keyboard_execution" if args.execute else "read_only_preview",
-               "rtc":args.rtc,"rtc_guided_predictions":0,"rtc_skipped_steps":0,
+               "rtc":args.rtc,"rtc_mode":args.rtc_mode,"rtc_guided_predictions":0,"rtc_trained_predictions":0,"rtc_skipped_steps":0,
                "robot_connected":False,"motion_commands":0,"predictions":0,"log":str(logpath),"status":"STARTING"}
     summary["rtc_parameters"] = ({"refiner_steps":args.rtc_refiner_steps,
                                   "blend_steps":args.rtc_blend_steps,
                                   "prefix_attention_schedule":"LINEAR",
                                   "max_guidance_weight":10.0} if args.rtc else None)
+    if trained:
+        summary["rtc_parameters"] = {"refiner_steps": args.rtc_refiner_steps, "max_delay": model.max_delay}
     ui = None
     future = None
     generation = 0
@@ -94,7 +103,8 @@ def main():
     prediction_seconds = None
     timeline = RTCActionTimeline(fps=fps, refiner_steps=args.rtc_refiner_steps)
     rtc_request = None
-    delay_steps = min(4, args.rtc_blend_steps - 1)
+    delay_limit = model.max_delay if trained else min(fps - 1, args.rtc_blend_steps - 1)
+    delay_steps = min(4, delay_limit)
     ownership = ExitStack()
     try:
         ownership.enter_context(motion_session(config))
@@ -176,20 +186,21 @@ def main():
                     summary["predictions"] += 1
                     skipped = None
                     if args.rtc:
-                        skipped = timeline.merge(actions,normalized,rtc_request,time.monotonic())
-                        guided = rtc_request.prefix is not None
-                        summary["rtc_guided_predictions"] += int(guided)
+                        skipped = timeline.merge(actions, normalized, rtc_request, time.monotonic(),
+                                                 max_delay=delay_limit if trained else None)
+                        conditioned = rtc_request.prefix is not None
+                        summary[f"rtc_{args.rtc_mode}_predictions"] += int(conditioned and skipped is not None)
                         summary["rtc_skipped_steps"] += skipped or 0
                         # Cover measured latency plus one action tick; the hard
                         # one-second response limit remains independently active.
-                        delay_steps = min(fps - 1, args.rtc_blend_steps - 1, max(1, int(np.ceil(age * fps)) + 1))
+                        delay_steps = min(delay_limit, max(1, int(np.ceil(age * fps)) + 1))
                     log.write(json.dumps({"time":time.time(),"prediction_seconds":prediction_seconds,
                                           "backend":args.backend,"rtc_inference_delay":future_delay,
                                           "rtc_prefix_length":future_prefix_length,
                                           "rtc_refiner_steps":args.rtc_refiner_steps if args.rtc else None,
-                                          "rtc_blend_steps":args.rtc_blend_steps if args.rtc else None,
+                                          "rtc_blend_steps":args.rtc_blend_steps if args.rtc_mode == "guided" else None,
                                           "armed":robot.armed,"first_five_actions":actions[:5].tolist(),
-                                          "rtc":args.rtc,"rtc_guided":bool(args.rtc and rtc_request.prefix is not None),
+                                          "rtc":args.rtc,"rtc_mode":args.rtc_mode,"rtc_guided":bool(args.rtc_mode == "guided" and rtc_request.prefix is not None),
                                           "rtc_skipped_steps":skipped,
                                           "observation_state":future_state.tolist()})+"\n")
                     log.flush()
@@ -209,9 +220,9 @@ def main():
                     future_generation, future_started = generation, time.monotonic()
                     if args.rtc:
                         rtc_request = timeline.request(future_started)
-                        future_delay = delay_steps
+                        future_delay = delay_steps if rtc_request.prefix is not None else 0
                         future_prefix_length = 0 if rtc_request.prefix is None else len(rtc_request.prefix)
-                        future = executor.submit(model.predict_rtc,observation,rtc_request.prefix,delay_steps)
+                        future = executor.submit(model.predict_rtc,observation,rtc_request.prefix,future_delay)
                     else:
                         future = executor.submit(model.predict,observation)
                 if future is not None and time.monotonic()-future_started > 1.:
@@ -238,12 +249,14 @@ def main():
                         for i,name in enumerate(("image","image2")):
                             surface = ui.surfarray.make_surface(latest_frames[name].rgb.transpose(1,0,2))
                             screen.blit(surface,(10+i*270,10))
-                    lines = [f"Checkpoint: {model.checkpoint.name} | RTC: {'ON' if args.rtc else 'OFF'}",status,"E: enable | SPACE: stop | ESC: exit",
+                    lines = [f"Checkpoint: {model.checkpoint.name} | RTC: {args.rtc_mode}",status,"E: enable | SPACE: stop | ESC: exit",
                              f"Predictions: {summary['predictions']}",f"Latency: {prediction_seconds or 0:.3f}s"]
                     for i,line in enumerate(lines):
                         screen.blit(font.render(line,True,(235,235,235)),(555,15+i*32))
                     timing = (f"RTC: refiner {args.rtc_refiner_steps} remaining | blend {args.rtc_blend_steps} steps" if args.rtc else
                               f"First {execution_steps} actions executed at {fps} Hz; hold while replanning")
+                    if trained:
+                        timing = f"Trained RTC: {delay_steps} prefix steps, maximum {delay_limit}"
                     screen.blit(font.render(timing,True,(235,235,235)),(10,295))
                     ui.display.flip()
                     last_display = time.monotonic()
